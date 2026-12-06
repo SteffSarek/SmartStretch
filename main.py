@@ -1,0 +1,1333 @@
+from __future__ import annotations
+import copy
+from dataclasses import asdict
+import json
+import sys
+from pathlib import Path
+from typing import Callable, Dict, List, Optional, Tuple
+
+from PySide6.QtCore import QEvent, Qt, QSettings, QTimer
+from PySide6.QtGui import QColor, QImage, QKeySequence, QShortcut
+from PySide6.QtWidgets import (
+    QApplication, QCheckBox, QComboBox, QDialog, QFileDialog, QFrame, QHBoxLayout,
+    QLabel, QLineEdit, QMainWindow, QMessageBox, QPlainTextEdit, QProgressBar,
+    QPushButton, QRadioButton, QScrollArea, QStackedWidget, QVBoxLayout, QWidget,
+)
+
+from ui_widgets import (
+    APP_VERSION, STEP_INFO, STYLESHEET,
+    AboutDialog, ImageViewer, NebulaSplash, SettingsDialog, StretchGridDialog, TaskThread,
+)
+
+LIVE_PROXY_SIDE = 1000
+
+np = cv2 = None
+AstroImage = CropRect = None
+apply_crop = downsample = read_any_image = read_fits = None
+render_rgb8 = scan_fits_hdus = union_crop = write_fits = write_tiff16 = None
+build_bxt_args = build_nxt_args = default_windows_paths = inspect_rc_params = None
+run_graxpert = run_rc_astro = None
+AGRParams = run_auto_gradient = None
+AutoCropParams = hybrid_auto_crop = None
+CurvesCore = HMSParams = NBNParams = StarComposerParams = STRETCH_PRESETS = None
+apply_nbn = apply_stretch_preset = crop_by_aspect = extract_sho_lines = None
+field_white_balance = hms_auto_solve = hms_stretch = linear_neutralize = render_star_composer = None
+HistoryManager = build_all_pages = None
+
+
+def load_heavy_modules(splash: NebulaSplash) -> None:
+    global np, cv2, AstroImage, CropRect
+    global apply_crop, downsample, read_any_image, read_fits
+    global render_rgb8, scan_fits_hdus, union_crop, write_fits, write_tiff16
+    global build_bxt_args, build_nxt_args, default_windows_paths, inspect_rc_params, run_graxpert, run_rc_astro
+    global AGRParams, run_auto_gradient, AutoCropParams, hybrid_auto_crop
+    global CurvesCore, HMSParams, NBNParams, StarComposerParams, STRETCH_PRESETS
+    global apply_nbn, apply_stretch_preset, crop_by_aspect, extract_sho_lines
+    global field_white_balance, hms_auto_solve, hms_stretch, linear_neutralize, render_star_composer
+    global HistoryManager, build_all_pages
+
+    splash.set_progress(18, "Lade NumPy & OpenCV…")
+    import numpy as _np, cv2 as _cv2
+    np, cv2 = _np, _cv2
+
+    splash.set_progress(45, "Lade FITS- & TIFF-Engine (Astropy)…")
+    import astro_core as ac
+    AstroImage, CropRect = ac.AstroImage, ac.CropRect
+    apply_crop, downsample = ac.apply_crop, ac.downsample
+    read_any_image, read_fits, render_rgb8 = ac.read_any_image, ac.read_fits, ac.render_rgb8
+    scan_fits_hdus, union_crop, write_fits, write_tiff16 = ac.scan_fits_hdus, ac.union_crop, ac.write_fits, ac.write_tiff16
+
+    splash.set_progress(70, "Lade AutoCrop-, Gradienten- & VeraLux-Engines…")
+    import external_tools as et
+    build_bxt_args, build_nxt_args = et.build_bxt_args, et.build_nxt_args
+    default_windows_paths, inspect_rc_params = et.default_windows_paths, et.inspect_rc_params
+    run_graxpert, run_rc_astro = et.run_graxpert, et.run_rc_astro
+
+    import gradient_engine as ge
+    AGRParams, run_auto_gradient = ge.AGRParams, ge.run_auto_gradient
+
+    import autocrop_engine as ace
+    AutoCropParams, hybrid_auto_crop = ace.AutoCropParams, ace.hybrid_auto_crop
+
+    import veralux_engines as ve
+    CurvesCore, HMSParams, NBNParams, StarComposerParams = ve.CurvesCore, ve.HMSParams, ve.NBNParams, ve.StarComposerParams
+    STRETCH_PRESETS = ve.STRETCH_PRESETS
+    apply_nbn, apply_stretch_preset = ve.apply_nbn, ve.apply_stretch_preset
+    crop_by_aspect, extract_sho_lines = ve.crop_by_aspect, ve.extract_sho_lines
+    field_white_balance, hms_auto_solve = ve.field_white_balance, ve.hms_auto_solve
+    hms_stretch, linear_neutralize, render_star_composer = ve.hms_stretch, ve.linear_neutralize, ve.render_star_composer
+
+    splash.set_progress(88, "Starte Oberfläche…")
+    from history_manager import HistoryManager as _HM
+    from ui_pages import build_all_pages as _BAP
+    HistoryManager, build_all_pages = _HM, _BAP
+
+
+class MainWindow(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self._ui_ready = False
+        self.setWindowTitle(f"Nebulastretch {APP_VERSION} – Linearer Astro-Workflow")
+        self.resize(1560, 940)
+
+        self.qsettings = QSettings("Nebulastretch", "App")
+        def_g, def_r = default_windows_paths()
+        self.graxpert_path = self.qsettings.value("graxpert_path", def_g) or def_g
+        self.rc_astro_path = self.qsettings.value("rc_astro_path", def_r) or def_r
+        self.last_open_dir = self.qsettings.value("last_open_dir", str(Path.home())) or str(Path.home())
+        self.last_export_dir = self.qsettings.value("last_export_dir", self.last_open_dir) or self.last_open_dir
+
+        self.work_dir: Optional[Path] = None
+        self.output_dir: Optional[Path] = None
+        self.output_name = "Nebulastretch"
+        self.ho_img = self.so_img = None
+        self.ho_small = self.so_small = None
+        self.bg_model_small = None
+        self.linear_stars = self.linear_stars_small = None
+        self.stars_balance: Tuple[float, float] = (1.0, 1.0)
+        self.lines_full = self.lines_small = None
+        self._stars_ver = 0
+        self._lines_ver = 0
+        self._prev_small_cache = None
+
+        self.history = HistoryManager()
+        self.is_stretched = False
+        self.current_step = 0
+        self.completed_steps: set[int] = set()
+        self.pending_crop = CropRect()
+        self._space_before = False
+        self._show_bg_model = False
+        self.active_thread: Optional[TaskThread] = None
+
+        self.ac_params = AutoCropParams()
+        self.agr_params = AGRParams()
+        self.hms_params = HMSParams()
+        self.nbn_params = NBNParams()
+        self.sc_params = StarComposerParams()
+        self.cv_channels = self._empty_curves()
+        self.cv_chan = "RGB/K"
+        self._cv_switching = False
+
+        self._live_timer = QTimer(self)
+        self._live_timer.setSingleShot(True)
+        self._live_timer.setInterval(85)
+        self._live_timer.timeout.connect(self.refresh_view)
+
+        self._build_ui()
+        self._load_tool_settings()
+
+        for w in self.findChildren(QPushButton) + self.findChildren(QCheckBox) + self.findChildren(QRadioButton):
+            w.setFocusPolicy(Qt.NoFocus)
+
+        QShortcut(QKeySequence.Undo, self, self.undo)
+        QShortcut(QKeySequence.Redo, self, self.redo)
+        QShortcut(QKeySequence("Ctrl+Y"), self, self.redo)
+        self._ui_ready = True
+        self.go_to_step(0)
+
+    @staticmethod
+    def _empty_curves() -> Dict[str, dict]:
+        cols = {"RGB/K": "#ffffff", "R": "#ff5555", "G": "#55ff55", "B": "#5599ff",
+                "L": "#cccccc", "C": "#ffaa00", "S": "#d455d4"}
+        return {
+            k: {"points": [[0.0, 0.0], [1.0, 1.0]], "color": c, "hist": None, "active": False,
+                "lum_range_enabled": False, "lum_show_mask": False,
+                "lum_min": 0.0, "lum_max": 1.0, "feather_sigma": 0.25}
+            for k, c in cols.items()
+        }
+
+    def _build_ui(self) -> None:
+        root = QWidget()
+        self.setCentralWidget(root)
+        outer = QHBoxLayout(root)
+        outer.setContentsMargins(8, 8, 8, 8); outer.setSpacing(10)
+
+        left = QWidget(); left.setFixedWidth(485)
+        left_lay = QVBoxLayout(left); left_lay.setContentsMargins(0, 0, 0, 0); left_lay.setSpacing(7)
+
+        pills_row = QHBoxLayout(); pills_row.setSpacing(4)
+        self.step_pills: List[QPushButton] = []
+        for i in range(10):
+            b = QPushButton(str(i + 1)); b.setObjectName("StepPill"); b.setToolTip(STEP_INFO[i][0])
+            b.clicked.connect(lambda _, idx=i: self._on_pill_clicked(idx))
+            pills_row.addWidget(b); self.step_pills.append(b)
+        pills_row.addStretch(1)
+        btn_info = QPushButton("ℹ"); btn_info.setFixedSize(30, 30); btn_info.setToolTip("Über Nebulastretch & Lizenzen (GPL-3.0)")
+        btn_info.clicked.connect(lambda: AboutDialog(self).exec())
+        btn_cfg = QPushButton("⚙"); btn_cfg.setFixedSize(30, 30); btn_cfg.setToolTip("Einstellungen (Tool-Pfade)")
+        btn_cfg.clicked.connect(self._open_settings)
+        pills_row.addWidget(btn_info); pills_row.addWidget(btn_cfg)
+        left_lay.addLayout(pills_row)
+
+        self.lbl_step_title = QLabel(); self.lbl_step_title.setObjectName("StepTitle"); self.lbl_step_title.setAlignment(Qt.AlignCenter); self.lbl_step_title.setWordWrap(True)
+        self.lbl_step_sub = QLabel(); self.lbl_step_sub.setObjectName("StepSub"); self.lbl_step_sub.setAlignment(Qt.AlignCenter); self.lbl_step_sub.setWordWrap(True)
+        left_lay.addWidget(self.lbl_step_title); left_lay.addWidget(self.lbl_step_sub)
+
+        scroll = QScrollArea(); scroll.setWidgetResizable(True); scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.pages = QStackedWidget()
+        build_all_pages(self, self.pages)
+        scroll.setWidget(self.pages)
+        left_lay.addWidget(scroll, 1)
+
+        self.progress = QProgressBar(); self.progress.setRange(0, 100); self.progress.setVisible(False)
+        left_lay.addWidget(self.progress)
+
+        con_head = QHBoxLayout()
+        lbl_con = QLabel("Protokoll"); lbl_con.setStyleSheet("color: #8f96ff; font-weight: bold;")
+        self.btn_stop = QPushButton("■ Stopp"); self.btn_stop.setObjectName("DangerBtn"); self.btn_stop.setVisible(False); self.btn_stop.clicked.connect(self._cancel_task)
+        con_head.addWidget(lbl_con); con_head.addStretch(1); con_head.addWidget(self.btn_stop)
+        left_lay.addLayout(con_head)
+
+        self.log_box = QPlainTextEdit(); self.log_box.setReadOnly(True); self.log_box.setFixedHeight(110)
+        left_lay.addWidget(self.log_box)
+
+        nav_row = QHBoxLayout()
+        self.btn_prev = QPushButton("← Zurück"); self.btn_prev.clicked.connect(lambda: self._on_pill_clicked(max(0, self.current_step - 1)))
+        self.lbl_step_done = QLabel("")
+        self.lbl_step_done.setAlignment(Qt.AlignCenter)
+        self.lbl_step_done.setStyleSheet("color: #5ee38d; font-weight: bold; font-size: 10pt;")
+        self.btn_next = QPushButton("Weiter →"); self.btn_next.setObjectName("PrimaryBtn")
+        self.btn_next.clicked.connect(lambda: self.go_to_step(min(9, self.current_step + 1)))
+        nav_row.addWidget(self.btn_prev); nav_row.addWidget(self.lbl_step_done, 1); nav_row.addWidget(self.btn_next)
+        left_lay.addLayout(nav_row)
+
+        right = QWidget()
+        right_lay = QVBoxLayout(right); right_lay.setContentsMargins(0, 0, 0, 0); right_lay.setSpacing(6)
+
+        tb = QHBoxLayout(); tb.setSpacing(6)
+        btn_zm = QPushButton("−"); btn_zm.setFixedWidth(32); btn_zm.clicked.connect(lambda: self.viewer.zoom_by(1 / 1.25))
+        btn_zp = QPushButton("+"); btn_zp.setFixedWidth(32); btn_zp.clicked.connect(lambda: self.viewer.zoom_by(1.25))
+        btn_fit = QPushButton("Fit"); btn_fit.setObjectName("PrimaryBtn"); btn_fit.clicked.connect(lambda: self.viewer.fit_view())
+        btn_11 = QPushButton("1:1"); btn_11.clicked.connect(lambda: self.viewer.zoom_1to1())
+
+        self.btn_undo = QPushButton("◀ Rückgängig"); self.btn_undo.setEnabled(False); self.btn_undo.clicked.connect(self.undo)
+        self.btn_redo = QPushButton("▶"); self.btn_redo.setFixedWidth(36); self.btn_redo.setEnabled(False); self.btn_redo.clicked.connect(self.redo)
+        self.lbl_hist = QLabel(""); self.lbl_hist.setStyleSheet("color: #9ea3be; font-size: 9.5pt; padding-left: 4px;")
+
+        tb.addWidget(btn_zm); tb.addWidget(btn_zp); tb.addWidget(btn_fit); tb.addWidget(btn_11)
+        tb.addSpacing(6); tb.addWidget(self.btn_undo); tb.addWidget(self.btn_redo); tb.addWidget(self.lbl_hist)
+        tb.addStretch(1)
+
+        self.cb_stack_view = QComboBox(); self.cb_stack_view.addItems(["HO / Hauptbild", "SO Stack"])
+        self.cb_stack_view.currentIndexChanged.connect(lambda _: self.refresh_view()); self.cb_stack_view.setVisible(False)
+        tb.addWidget(self.cb_stack_view)
+
+        self.cb_display = QComboBox(); self.cb_display.addItems(["Auto (linked)", "Auto (unlinked)", "Linear / Original"])
+        self.cb_display.currentIndexChanged.connect(lambda _: self.refresh_view())
+        tb.addWidget(self.cb_display)
+
+        self.lbl_ba = QLabel("Leertaste: Vorher"); self.lbl_ba.setStyleSheet("color: #ffd978; font-weight: bold; font-size: 9.5pt;")
+        tb.addWidget(self.lbl_ba)
+        right_lay.addLayout(tb)
+
+        self.viewer = ImageViewer()
+        self.viewer.pixelClicked.connect(self._on_viewer_clicked)
+        self.viewer.cropDrawn.connect(self._on_free_crop_drawn)
+        right_lay.addWidget(self.viewer, 1)
+
+        outer.addWidget(left); outer.addWidget(right, 1)
+
+    # =========================================================================
+    # EINSTELLUNGEN MERKEN & STANDARD-RESETS
+    # =========================================================================
+
+    def _save_tool_settings(self) -> None:
+        self.qsettings.setValue("last_open_dir", self.last_open_dir)
+        self.qsettings.setValue("last_export_dir", self.last_export_dir)
+        data = {
+            "ac": asdict(self.ac_params),
+            "agr": asdict(self.agr_params),
+            "hms": asdict(self.hms_params),
+            "nbn": asdict(self.nbn_params),
+            "sc": asdict(self.sc_params),
+            "grax": {"sm": self.sl_grax_sm.value(), "corr": self.cb_grax_corr.currentText()},
+            "bxt": {"st": self.sl_bxt_st.value(), "ha": self.sl_bxt_ha.value(), "ns": self.sl_bxt_ns.value(),
+                    "auto": self.chk_bxt_auto.isChecked(), "psf": self.sl_bxt_psf.value(), "extra": self.ed_bxt_extra.text()},
+            "nxt": {"dn": self.sl_nxt_dn.value(), "dt": self.sl_nxt_dt.value(), "extra": self.ed_nxt_extra.text()},
+            "pol_str": self.sl_pol_str.value(),
+        }
+        self.qsettings.setValue("tool_settings_json", json.dumps(data))
+
+    def _load_tool_settings(self) -> None:
+        raw = self.qsettings.value("tool_settings_json", "")
+        if not raw:
+            return
+        try:
+            d = json.loads(raw)
+        except Exception:
+            return
+        for key, obj, sync in (
+            ("ac", self.ac_params, self._sync_ac_ui),
+            ("agr", self.agr_params, self._sync_agr_ui),
+            ("hms", self.hms_params, self._sync_hms_ui),
+            ("nbn", self.nbn_params, self._sync_nbn_ui),
+            ("sc", self.sc_params, self._sync_sc_ui),
+        ):
+            if key in d:
+                for k, v in d[key].items():
+                    if hasattr(obj, k):
+                        setattr(obj, k, v)
+                sync()
+        if "grax" in d:
+            self.sl_grax_sm.setValue(float(d["grax"].get("sm", 0.1)))
+            self.cb_grax_corr.setCurrentText(str(d["grax"].get("corr", "Subtraction")))
+        if "bxt" in d:
+            b = d["bxt"]
+            self.sl_bxt_st.setValue(float(b.get("st", 0.25))); self.sl_bxt_ha.setValue(float(b.get("ha", 0.0)))
+            self.sl_bxt_ns.setValue(float(b.get("ns", 0.50))); self.chk_bxt_auto.setChecked(bool(b.get("auto", True)))
+            self.sl_bxt_psf.setValue(float(b.get("psf", 2.5))); self.ed_bxt_extra.setText(str(b.get("extra", "")))
+        if "nxt" in d:
+            n = d["nxt"]
+            self.sl_nxt_dn.setValue(float(n.get("dn", 0.80))); self.sl_nxt_dt.setValue(float(n.get("dt", 0.15)))
+            self.ed_nxt_extra.setText(str(n.get("extra", "")))
+        if "pol_str" in d:
+            self.sl_pol_str.setValue(float(d["pol_str"]))
+
+    def _sync_ac_ui(self) -> None:
+        self.chk_ac_refine.setChecked(self.ac_params.refine_noise)
+        self.sl_ac_tol.setValue(self.ac_params.noise_tolerance)
+        self.sp_ac_margin.setValue(self.ac_params.margin)
+
+    def _reset_autocrop(self) -> None:
+        self.ac_params = AutoCropParams(); self._sync_ac_ui()
+
+    def _sync_agr_ui(self) -> None:
+        p = self.agr_params
+        self.sl_agr_sc.setValue(p.scale); self.sl_agr_sm.setValue(p.smoothness)
+        self.chk_agr_prot.setChecked(p.protect); self.sl_agr_pt.setValue(p.protect_threshold)
+        self.sl_agr_pa.setValue(p.protect_amount); self.chk_agr_simp.setChecked(p.simplified)
+        self.cb_agr_mode.setCurrentText(p.mode)
+
+    def _reset_agr(self) -> None:
+        self.agr_params = AGRParams(); self._sync_agr_ui()
+
+    def _reset_bxt(self) -> None:
+        self.sl_bxt_st.setValue(0.25); self.sl_bxt_ha.setValue(0.0); self.sl_bxt_ns.setValue(0.50)
+        self.chk_bxt_auto.setChecked(True); self.sl_bxt_psf.setValue(2.5); self.ed_bxt_extra.clear()
+
+    def _reset_nxt(self) -> None:
+        self.sl_nxt_dn.setValue(0.80); self.sl_nxt_dt.setValue(0.15); self.ed_nxt_extra.clear()
+
+    def _sync_hms_ui(self) -> None:
+        p = self.hms_params
+        self.cb_hms_mode.blockSignals(True); self.cb_hms_mode.setCurrentIndex(0 if p.mode == "ready_to_use" else 1); self.cb_hms_mode.blockSignals(False)
+        self.hms_rtu_box.setVisible(p.mode == "ready_to_use"); self.hms_sci_box.setVisible(p.mode != "ready_to_use")
+        self.cb_hms_prof.blockSignals(True); self.cb_hms_prof.setCurrentText(p.profile); self.cb_hms_prof.blockSignals(False)
+        self.sl_hms_bg.setValue(p.target_bg); self.chk_hms_ad.setChecked(p.adaptive_anchor)
+        self.sl_hms_d.setValue(p.log_d); self.sl_hms_b.setValue(p.protect_b); self.sl_hms_cv.setValue(p.convergence_power)
+        self.sl_hms_st.blockSignals(True); self.sl_hms_st.setValue(p.color_strategy); self.sl_hms_st.blockSignals(False)
+        self.sl_hms_le.setValue(p.linear_expansion); self.sl_hms_gr.setValue(p.color_grip); self.sl_hms_sh.setValue(p.shadow_convergence)
+
+    def _reset_hms(self) -> None:
+        self.hms_params = HMSParams(); self._sync_hms_ui(); self._live_timer.start()
+
+    def _sync_nbn_ui(self) -> None:
+        p = self.nbn_params
+        self.cb_nbn_pal.blockSignals(True); self.cb_nbn_pal.setCurrentText(p.palette); self.cb_nbn_pal.blockSignals(False)
+        self.cb_nbn_mode.blockSignals(True); self.cb_nbn_mode.setCurrentText(p.blend_mode); self.cb_nbn_mode.blockSignals(False)
+        self.sl_nbn_blend.setValue(p.blend_amount); self.sl_nbn_oiii.setValue(p.oiii_boost)
+        self.sl_nbn_sii.setValue(p.sii_boost); self.sl_nbn_scnr.setValue(p.scnr)
+        self.sl_nbn_sh.setValue(p.shadow_point); self.sl_nbn_hl.setValue(p.highlight_reduction)
+        self.sl_nbn_br.setValue(p.brightness)
+        self.cb_nbn_lt.blockSignals(True); self.cb_nbn_lt.setCurrentText(p.lightness); self.cb_nbn_lt.blockSignals(False)
+
+    def _reset_nbn(self) -> None:
+        self.nbn_params = NBNParams(); self._sync_nbn_ui(); self._live_timer.start()
+
+    def _sync_sc_ui(self) -> None:
+        p = self.sc_params
+        self.cb_sc_prof.blockSignals(True); self.cb_sc_prof.setCurrentText(p.profile); self.cb_sc_prof.blockSignals(False)
+        self.cb_sc_cm.blockSignals(True); self.cb_sc_cm.setCurrentText(p.color_mode); self.cb_sc_cm.blockSignals(False)
+        self.sl_sc_sat.setValue(p.pscm_saturation); self.sl_sc_logd.setValue(p.log_d); self.sl_sc_hb.setValue(p.hardness)
+        self.chk_sc_ad.setChecked(p.adaptive_anchor); self.sl_sc_gr.setValue(p.color_grip)
+        self.sl_sc_sh.setValue(p.shadow_convergence); self.sl_sc_lsr.setValue(p.lsr)
+        self.sl_sc_red.setValue(p.star_reduction); self.sl_sc_hl.setValue(p.optical_healing)
+        self.cb_sc_bl.blockSignals(True); self.cb_sc_bl.setCurrentText(p.blend); self.cb_sc_bl.blockSignals(False)
+
+    def _reset_sc(self) -> None:
+        self.sc_params = StarComposerParams(); self._sync_sc_ui(); self._live_timer.start()
+
+    # =========================================================================
+    # NAVIGATION, HISTORY & WORKER
+    # =========================================================================
+
+    def log(self, msg: str) -> None:
+        self.log_box.appendPlainText(msg)
+
+    def _open_settings(self) -> None:
+        dlg = SettingsDialog(self.graxpert_path, self.rc_astro_path, self)
+        if dlg.exec() == SettingsDialog.Accepted:
+            self.rc_astro_path = dlg.ed_rc.text().strip()
+            self.graxpert_path = dlg.ed_grax.text().strip()
+            self.qsettings.setValue("rc_astro_path", self.rc_astro_path)
+            self.qsettings.setValue("graxpert_path", self.graxpert_path)
+            self.log("Tool-Pfade gespeichert.")
+
+    def _log_rc_flags(self, product: str) -> None:
+        params = inspect_rc_params(self.rc_astro_path, product)
+        if not params:
+            self.log(f"Konnte keine Flags aus rc-astro {product} --json lesen (Pfad prüfen).")
+            return
+        self.log(f"Erkannte {product.upper()}-Flags: " + ", ".join(f"{p['flag']} ({p.get('type')})" for p in params if p.get("flag")))
+
+    def _on_pill_clicked(self, idx: int) -> None:
+        if idx < self.current_step and self.history.index > 0:
+            target_h = next((i for i in range(self.history.index - 1, -1, -1) if self.history.entries[i].step_idx <= idx), None)
+            if target_h is not None and target_h < self.history.index:
+                cur_e, tgt_e = self.history.entries[self.history.index], self.history.entries[target_h]
+                box = QMessageBox(self)
+                box.setWindowTitle(f"Wechsel zu {STEP_INFO[idx][0]}")
+                box.setIcon(QMessageBox.Question)
+                box.setText(
+                    f"Du springst zurück zu <b>{STEP_INFO[idx][0]}</b>.<br><br>"
+                    f"Aktueller Stand: <b>#{self.history.index} ({cur_e.label})</b><br>"
+                    f"Stand bei Schritt {idx + 1}: <b>#{target_h} ({tgt_e.label})</b><br><br>"
+                    "Möchtest du dein aktuelles Bild behalten oder auf diesen früheren Stand zurückrollen?"
+                )
+                box.addButton("Aktuelles Bild behalten", QMessageBox.AcceptRole)
+                b_roll = box.addButton(f"Auf Stand #{target_h} zurückrollen", QMessageBox.DestructiveRole)
+                b_cancel = box.addButton("Abbrechen", QMessageBox.RejectRole)
+                box.exec()
+                if box.clickedButton() == b_cancel:
+                    return
+                if box.clickedButton() == b_roll:
+                    self._restore_history(target_h)
+                    self.log(f"◀ Zurückgerollt auf Stand #{target_h}: {tgt_e.label}")
+        self.go_to_step(idx)
+
+    def go_to_step(self, idx: int) -> None:
+        self._space_before = False
+        self.lbl_ba.setText("Leertaste: Vorher")
+        self.current_step = idx
+        self.pages.setCurrentIndex(idx)
+        self.lbl_step_title.setText(STEP_INFO[idx][0])
+        self.lbl_step_sub.setText(STEP_INFO[idx][1])
+        self.btn_prev.setVisible(idx > 0)
+        self.btn_next.setVisible(idx < 9)
+
+        if idx not in (1, 9):
+            for b in (self.btn_free_crop, self.btn_exp_crop):
+                if b.isChecked():
+                    b.setChecked(False)
+            self.viewer.set_free_crop_mode(False)
+            self.viewer.set_crop_overlay(None)
+        if idx != 2 and self._show_bg_model:
+            self.btn_show_bg.setChecked(False)
+        if idx == 6:
+            self.chk_hms_live.blockSignals(True); self.chk_hms_live.setChecked(not self.is_stretched); self.chk_hms_live.blockSignals(False)
+
+        self.cb_display.blockSignals(True)
+        self.cb_display.setCurrentText("Linear / Original" if (self.is_stretched or idx >= 6) else "Auto (linked)")
+        self.cb_display.blockSignals(False)
+
+        if idx == 7 and self.ho_img is not None:
+            if self.lines_full is None:
+                self._prepare_lines()
+            self._cv_refresh_histograms()
+
+        self._update_pills()
+        self.refresh_view()
+
+    def _update_pills(self) -> None:
+        for i, b in enumerate(self.step_pills):
+            b.setProperty("active", i == self.current_step)
+            b.setProperty("done", i in self.completed_steps and i != self.current_step)
+            b.style().unpolish(b); b.style().polish(b)
+        self.lbl_step_done.setText("✓ Schritt abgeschlossen" if self.current_step in self.completed_steps else "")
+
+    def _update_history_ui(self) -> None:
+        self.btn_undo.setEnabled(self.history.can_undo)
+        self.btn_redo.setEnabled(self.history.can_redo)
+        cur = self.history.current
+        if cur:
+            short = cur.label if len(cur.label) <= 26 else cur.label[:25] + "…"
+            self.lbl_hist.setText(f"Stand {self.history.index}/{len(self.history.entries) - 1}: {short}")
+            self.btn_undo.setToolTip(f"Rückgängig: {cur.label} (Strg+Z)" if self.history.can_undo else "")
+        else:
+            self.lbl_hist.setText("")
+        nxt = self.history.next_redo
+        self.btn_redo.setToolTip(f"Wiederholen: {nxt.label} (Strg+Y)" if nxt else "")
+
+    def _set_workspace_images(self, ho, so, label: str, step_idx: int, force_fit: bool = False) -> None:
+        self._space_before = False
+        self.lbl_ba.setText("Leertaste: Vorher")
+        prev_small = self.ho_small
+        self.ho_img, self.ho_small = ho, downsample(ho, LIVE_PROXY_SIDE)
+        self.so_img = so
+        self.so_small = downsample(so, LIVE_PROXY_SIDE) if so is not None else None
+        self.cb_stack_view.setVisible(so is not None)
+        if so is None:
+            self.cb_stack_view.setCurrentIndex(0)
+        if self.work_dir is not None:
+            self.history.push(self.work_dir, label, step_idx, ho, so,
+                              self.linear_stars, self._stars_ver, self.lines_full, self._lines_ver, self.is_stretched)
+            self.completed_steps.add(step_idx)
+            self._update_history_ui()
+            self._update_pills()
+            self.log(f"✔ {label} (Stand #{self.history.index})")
+        if prev_small is not None:
+            self._prev_small_cache = prev_small
+        self._save_tool_settings()
+        self.refresh_view(force_fit=force_fit)
+
+    def _restore_history(self, idx: int) -> None:
+        self._space_before = False
+        self.lbl_ba.setText("Leertaste: Vorher")
+        entry, ho, so, stars, lines, prev_small = self.history.load_entry(idx, LIVE_PROXY_SIDE)
+        self.ho_img, self.ho_small = ho, downsample(ho, LIVE_PROXY_SIDE)
+        self.so_img = so
+        self.so_small = downsample(so, LIVE_PROXY_SIDE) if so is not None else None
+        self._prev_small_cache = prev_small
+
+        self.linear_stars = stars
+        if stars is not None:
+            self.linear_stars_small = downsample(stars, LIVE_PROXY_SIDE)
+            self.stars_balance = field_white_balance(stars)
+            self._stars_ver = entry.stars_ver
+            self.lbl_stars_status.setText("✔ Lineare Sterne bereit für Schritt 9.")
+        else:
+            self.linear_stars_small = None
+            self.lbl_stars_status.setText("Noch keine linearen Sterne extrahiert.")
+
+        self.lines_full = lines
+        if lines is not None:
+            self._lines_ver = entry.lines_ver
+            self._build_small_lines()
+        else:
+            self.lines_small = None
+
+        self.is_stretched = entry.is_stretched
+        if self.current_step == 6:
+            self.chk_hms_live.blockSignals(True); self.chk_hms_live.setChecked(not self.is_stretched); self.chk_hms_live.blockSignals(False)
+        self.cb_display.blockSignals(True)
+        self.cb_display.setCurrentText("Linear / Original" if self.is_stretched else "Auto (linked)")
+        self.cb_display.blockSignals(False)
+        self.completed_steps = {e.step_idx for e in self.history.entries[: idx + 1]}
+        self._update_history_ui()
+        self._update_pills()
+        if self.current_step == 7:
+            self._cv_refresh_histograms()
+        self.refresh_view(force_fit=True)
+
+    def undo(self) -> None:
+        if self.history.can_undo:
+            lbl = self.history.current.label if self.history.current else ""
+            self._restore_history(self.history.index - 1)
+            self.log(f"◀ Rückgängig: {lbl}")
+
+    def redo(self) -> None:
+        if self.history.can_redo:
+            self._restore_history(self.history.index + 1)
+            if self.history.current:
+                self.log(f"Wiederholt ▶: {self.history.current.label}")
+
+    def _run_async(self, fn: Callable, on_ok: Callable) -> None:
+        if self.active_thread is not None and self.active_thread.isRunning():
+            return
+        self._space_before = False
+        self.lbl_ba.setText("Leertaste: Vorher")
+        self.progress.setRange(0, 0); self.progress.setVisible(True)
+        self.btn_stop.setVisible(True); self.pages.setEnabled(False)
+        t = TaskThread(fn)
+        t.log_msg.connect(self.log)
+        t.progress.connect(lambda p: (self.progress.setRange(0, 100), self.progress.setValue(int(p * 100))))
+        t.succeeded.connect(lambda res, th=t: self._on_task_done(res, on_ok, th))
+        t.failed.connect(lambda err, th=t: self._on_task_failed(err, th))
+        t.finished.connect(lambda th=t: self._cleanup_thread(th))
+        self.active_thread = t
+        t.start()
+
+    def _cleanup_thread(self, t: TaskThread) -> None:
+        if self.active_thread is t:
+            self.active_thread = None
+
+    def _on_task_done(self, res, on_ok: Callable, t: TaskThread) -> None:
+        if self.active_thread is t:
+            self.active_thread = None
+        self.progress.setVisible(False); self.btn_stop.setVisible(False); self.pages.setEnabled(True)
+        on_ok(res)
+
+    def _on_task_failed(self, err: str, t: TaskThread) -> None:
+        if self.active_thread is t:
+            self.active_thread = None
+        self.progress.setVisible(False); self.btn_stop.setVisible(False); self.pages.setEnabled(True)
+        self.log(f"✖ {err}")
+        if err != "Abgebrochen.":
+            QMessageBox.critical(self, "Fehler", err)
+
+    def _cancel_task(self) -> None:
+        if self.active_thread:
+            self.active_thread.cancel()
+
+    # =========================================================================
+    # AKTIONEN DER SCHRITTE 1–10
+    # =========================================================================
+
+    def _reset_project(self, out_dir: Path, name: str) -> None:
+        self.output_dir = out_dir
+        self.work_dir = out_dir / "Nebulastretch_work"
+        self.output_name = name
+        self.last_open_dir = str(out_dir)
+        self.qsettings.setValue("last_open_dir", self.last_open_dir)
+        self.history.clear(); self.completed_steps.clear()
+        self.is_stretched = False
+        self.linear_stars = self.linear_stars_small = None
+        self.lines_full = self.lines_small = None
+        self._prev_small_cache = None
+
+    def _load_single_or_draco(self) -> None:
+        p, _ = QFileDialog.getOpenFileName(self, "FITS-Datei öffnen", self.last_open_dir, "FITS (*.fits *.fit *.fts);;Alle (*.*)")
+        if not p:
+            return
+        path = Path(p)
+        try:
+            hdus = scan_fits_hdus(path)
+            if not hdus:
+                raise ValueError("Keine Bilddaten in dieser FITS-Datei gefunden.")
+            self._reset_project(path.parent, path.stem)
+            so_hdu = next((h.index for h in hdus if h.role == "SO"), None)
+            ho_hdu = next((h.index for h in hdus if h.role == "HO"), None)
+            if len(hdus) >= 2 and so_hdu is not None and ho_hdu is not None and so_hdu != ho_hdu:
+                so, ho = read_fits(path, so_hdu), read_fits(path, ho_hdu)
+                self.lbl_loaded_info.setText(f"✔ Draco SHO: {path.name}\nSO (#{so_hdu+1}) + HO (#{ho_hdu+1}) · {ho.width}×{ho.height} px")
+                self._set_workspace_images(ho, so, f"Geladen: {path.name} (SHO)", 0, force_fit=True)
+            else:
+                ho = read_fits(path, ho_hdu if ho_hdu is not None else hdus[0].index)
+                self.lbl_loaded_info.setText(f"✔ Einzel-Stack: {path.name}\n{ho.width}×{ho.height} px, {ho.channels} Kanäle")
+                self._set_workspace_images(ho, None, f"Geladen: {path.name}", 0, force_fit=True)
+        except Exception as e:
+            QMessageBox.critical(self, "Fehler beim Laden", str(e))
+
+    def _load_two_stacks(self) -> None:
+        p_so, _ = QFileDialog.getOpenFileName(self, "1/2: SO-Stack wählen", self.last_open_dir, "FITS (*.fits *.fit *.fts)")
+        if not p_so:
+            return
+        p_ho, _ = QFileDialog.getOpenFileName(self, "2/2: HO-Stack wählen", str(Path(p_so).parent), "FITS (*.fits *.fit *.fts)")
+        if not p_ho:
+            return
+        try:
+            so, ho = read_fits(Path(p_so)), read_fits(Path(p_ho))
+            if so.width != ho.width or so.height != ho.height:
+                raise ValueError(f"Unterschiedliche Größen: SO {so.width}×{so.height} vs HO {ho.width}×{ho.height}")
+            self._reset_project(Path(p_ho).parent, Path(p_ho).stem + "_SHO")
+            self.lbl_loaded_info.setText(f"✔ Zwei Stacks (SHO):\nSO: {Path(p_so).name}\nHO: {Path(p_ho).name}\n{ho.width}×{ho.height} px")
+            self._set_workspace_images(ho, so, "Geladen: SO + HO", 0, force_fit=True)
+        except Exception as e:
+            QMessageBox.critical(self, "Fehler", str(e))
+
+    def _set_crop_spins(self, r) -> None:
+        self.pending_crop = r
+        for sp, val in ((self.sp_cl, r.left), (self.sp_ct, r.top), (self.sp_cr, r.right), (self.sp_cb, r.bottom)):
+            sp.blockSignals(True); sp.setValue(val); sp.blockSignals(False)
+        self.viewer.set_crop_overlay(r)
+
+    def _on_crop_spin(self, attr: str, val: int) -> None:
+        setattr(self.pending_crop, attr, val); self.viewer.set_crop_overlay(self.pending_crop)
+
+    def _toggle_free_crop(self, on: bool) -> None:
+        self.viewer.set_free_crop_mode(on)
+        if on:
+            self.log("Freier Zuschnitt aktiv: Rahmen direkt im Bild aufziehen.")
+
+    def _on_free_crop_drawn(self, l: int, t: int, r: int, b: int) -> None:
+        self._set_crop_spins(CropRect(l, t, r, b))
+        for btn in (self.btn_free_crop, self.btn_exp_crop):
+            if btn.isChecked():
+                btn.setChecked(False)
+        self.log(f"Auswahl: L={l}, T={t}, R={r}, B={b} px → 'Zuschnitt/Auswahl anwenden' klicken.")
+
+    def _clear_pending_crop(self) -> None:
+        self._set_crop_spins(CropRect())
+
+    def _crop_auto_detect(self) -> None:
+        if self.ho_img is None:
+            return
+        r, info = hybrid_auto_crop(self.ho_img, self.ac_params)
+        if self.so_img is not None:
+            r2, _ = hybrid_auto_crop(self.so_img, self.ac_params)
+            r = union_crop(r, r2)
+        self._set_crop_spins(r)
+        self.log(f"Hybrid Auto-Crop: {info} → '✔ Zuschnitt anwenden' klicken.")
+
+    def _crop_percent(self, pct: float) -> None:
+        if self.ho_img is None:
+            return
+        dx, dy = int(round(self.ho_img.width * pct / 100.0)), int(round(self.ho_img.height * pct / 100.0))
+        self._set_crop_spins(CropRect(dx, dy, dx, dy))
+        self._apply_pending_crop(step_idx=1, label=f"Zuschnitt {pct:g}%")
+
+    def _crop_aspect(self, rw: float, rh: float, step_idx: int) -> None:
+        if self.ho_img is None:
+            return
+        self._set_crop_spins(crop_by_aspect(self.ho_img.width, self.ho_img.height, rw, rh))
+        self._apply_pending_crop(step_idx=step_idx, label=f"Seitenverhältnis {int(rw)}:{int(rh)}")
+
+    def _apply_pending_crop(self, step_idx: int, label: Optional[str] = None) -> None:
+        if self.ho_img is None or self.pending_crop.is_empty:
+            self.log("Kein Zuschnitt ausgewählt (alle Werte sind 0).")
+            return
+        r = CropRect(self.pending_crop.left, self.pending_crop.top, self.pending_crop.right, self.pending_crop.bottom)
+        ho2 = apply_crop(self.ho_img, r)
+        so2 = apply_crop(self.so_img, r) if self.so_img is not None else None
+        if self.linear_stars is not None:
+            self.linear_stars = apply_crop(self.linear_stars, r)
+            self.linear_stars_small = downsample(self.linear_stars, LIVE_PROXY_SIDE)
+            self._stars_ver += 1
+        if self.lines_full is not None:
+            S, H, O = self.lines_full
+            tmp = apply_crop(AstroImage(data=np.stack([S, H, O], axis=0), header=self.ho_img.header), r)
+            self.lines_full = (tmp.data[0], tmp.data[1], tmp.data[2])
+            self._lines_ver += 1; self._build_small_lines()
+        self._set_crop_spins(CropRect())
+        self._set_workspace_images(ho2, so2, label or f"Zuschnitt ({ho2.width}×{ho2.height})", step_idx, force_fit=True)
+
+    def _apply_geom(self, label: str, fn: Callable) -> None:
+        if self.ho_img is None:
+            return
+        ho2, so2 = fn(self.ho_img), (fn(self.so_img) if self.so_img is not None else None)
+        if self.linear_stars is not None:
+            self.linear_stars = fn(self.linear_stars)
+            self.linear_stars_small = downsample(self.linear_stars, LIVE_PROXY_SIDE)
+            self._stars_ver += 1
+        self.lines_full = self.lines_small = None
+        self._set_workspace_images(ho2, so2, label, 1, force_fit=True)
+
+    def _run_linear_neutralize(self) -> None:
+        if self.ho_img is None:
+            return
+        ho, so = self.ho_img, self.so_img
+        self._run_async(
+            lambda log, prog, c: (log("Neutralisiere linearen Hintergrund…"),
+                                  (linear_neutralize(ho), linear_neutralize(so) if so is not None else None))[1],
+            lambda res: self._set_workspace_images(res[0], res[1], "Hintergrund linear neutralisiert", 2),
+        )
+
+    def _run_agr(self) -> None:
+        if self.ho_img is None:
+            return
+        p, ho, so = copy.deepcopy(self.agr_params), self.ho_img, self.so_img
+
+        def work(log, prog, cancelled):
+            log("Starte AutoGradientRemoval…")
+            ho_c, ho_bg = run_auto_gradient(ho, p, log)
+            so_c = run_auto_gradient(so, p, log)[0] if so is not None else None
+            return ho_c, so_c, ho_bg
+
+        def done(res):
+            ho_c, so_c, bg = res
+            self.bg_model_small = downsample(bg, LIVE_PROXY_SIDE)
+            self.btn_show_bg.setEnabled(True)
+            self._set_workspace_images(ho_c, so_c, f"AutoGradientRemoval (Scale {p.scale:.1f})", 2)
+
+        self._run_async(work, done)
+
+    def _toggle_bg_model(self, show: bool) -> None:
+        self._show_bg_model = show
+        self.btn_show_bg.setText("Korrigiertes Bild anzeigen" if show else "Hintergrundmodell anzeigen")
+        self.refresh_view()
+
+    def _run_graxpert(self) -> None:
+        if self.ho_img is None or self.work_dir is None:
+            return
+        sm, corr, exe, wd = self.sl_grax_sm.value(), self.cb_grax_corr.currentText(), self.graxpert_path, self.work_dir
+        ho, so = self.ho_img, self.so_img
+
+        def work(log, prog, cancelled):
+            wd.mkdir(parents=True, exist_ok=True)
+            in_ho = wd / "tmp_grax_ho.fits"; write_fits(ho, in_ho)
+            out_ho, bg_p = run_graxpert(exe, in_ho, wd / "tmp_grax_ho_out", sm, corr, log, cancelled)
+            ho_c = read_fits(out_ho)
+            bg_img = read_fits(bg_p) if bg_p and bg_p.exists() else None
+            so_c = None
+            if so is not None:
+                in_so = wd / "tmp_grax_so.fits"; write_fits(so, in_so)
+                out_so, _ = run_graxpert(exe, in_so, wd / "tmp_grax_so_out", sm, corr, log, cancelled)
+                so_c = read_fits(out_so)
+            return ho_c, so_c, bg_img
+
+        def done(res):
+            ho_c, so_c, bg = res
+            if bg is not None:
+                self.bg_model_small = downsample(bg, LIVE_PROXY_SIDE); self.btn_show_bg.setEnabled(True)
+            self._set_workspace_images(ho_c, so_c, f"GraXpert ({corr})", 2)
+
+        self._run_async(work, done)
+
+    def _run_bxt(self, st: float, ha: float, ns: float, auto_psf: bool, psf: float, label: str, step_idx: int, extra: str = "") -> None:
+        if self.ho_img is not None and self.work_dir is not None:
+            self._run_rc_step("bxt", build_bxt_args(self.rc_astro_path, st, ha, ns, auto_psf, psf, extra), label, step_idx)
+
+    def _run_nxt(self, dn: float, dt: float, label: str, step_idx: int, extra: str = "") -> None:
+        if self.ho_img is not None and self.work_dir is not None:
+            self._run_rc_step("nxt", build_nxt_args(self.rc_astro_path, dn, dt, extra), label, step_idx)
+
+    def _run_rc_step(self, product: str, args: List[str], label: str, step_idx: int) -> None:
+        exe, wd, ho, so = self.rc_astro_path, self.work_dir, self.ho_img, self.so_img
+        assert wd is not None and ho is not None
+
+        def work(log, prog, cancelled):
+            wd.mkdir(parents=True, exist_ok=True)
+            in_ho, out_ho = wd / f"tmp_{product}_in_ho.fits", wd / f"tmp_{product}_out_ho.fits"
+            write_fits(ho, in_ho)
+            run_rc_astro(exe, product, in_ho, out_ho, args, lambda p: prog(p * (0.5 if so else 1.0)), log, cancelled)
+            ho_out = read_fits(out_ho)
+            so_out = None
+            if so is not None:
+                in_so, out_so = wd / f"tmp_{product}_in_so.fits", wd / f"tmp_{product}_out_so.fits"
+                write_fits(so, in_so)
+                run_rc_astro(exe, product, in_so, out_so, args, lambda p: prog(0.5 + 0.5 * p), log, cancelled)
+                so_out = read_fits(out_so)
+            return ho_out, so_out
+
+        def done(res):
+            if step_idx == 7 and self.chk_nbn_live.isChecked():
+                self.chk_nbn_live.setChecked(False)
+            self._set_workspace_images(res[0], res[1], label, step_idx)
+            if step_idx == 7:
+                self._cv_refresh_histograms()
+
+        self._run_async(work, done)
+
+    def _run_final_bxt(self, st: float, ha: float, ns: float) -> None:
+        if self.ho_img is None or self.work_dir is None:
+            return
+        exe, wd = self.rc_astro_path, self.work_dir
+        ho, stars, bal, sp = self.ho_img, self.linear_stars, self.stars_balance, copy.deepcopy(self.sc_params)
+        args = build_bxt_args(exe, st, ha, ns, True, 2.0)
+
+        def work(log, prog, cancelled):
+            wd.mkdir(parents=True, exist_ok=True)
+            if stars is not None and stars.width == ho.width and stars.height == ho.height:
+                log("Kombiniere Nebel + Sterne für finalen BlurX-Schliff…")
+                src, _ = render_star_composer(ho, stars, bal, sp)
+            else:
+                src = ho
+            in_p, out_p = wd / "tmp_final_bxt_in.fits", wd / "tmp_final_bxt_out.fits"
+            write_fits(src, in_p)
+            run_rc_astro(exe, "bxt", in_p, out_p, args, prog, log, cancelled)
+            return read_fits(out_p)
+
+        def done(res):
+            self.linear_stars = self.linear_stars_small = None
+            self._stars_ver += 1
+            self._set_workspace_images(res, None, f"Final BlurX ({st:.2f}/{ns:.2f})", 9)
+
+        self._run_async(work, done)
+
+    def _run_sxt_linear(self) -> None:
+        if self.ho_img is None or self.work_dir is None:
+            return
+        if self.is_stretched and QMessageBox.question(self, "Bild ist schon gestreckt",
+                                                      "StarX sollte idealerweise linear vor Schritt 7 laufen. Trotzdem ausführen?") != QMessageBox.Yes:
+            return
+        exe, wd, ho, so = self.rc_astro_path, self.work_dir, self.ho_img, self.so_img
+        extra = self.ed_sxt_extra.text().split() if self.ed_sxt_extra.text().strip() else []
+
+        def work(log, prog, cancelled):
+            wd.mkdir(parents=True, exist_ok=True)
+            in_ho, out_ho = wd / "tmp_sxt_in_ho.fits", wd / "tmp_sxt_out_ho.fits"
+            write_fits(ho, in_ho)
+            run_rc_astro(exe, "sxt", in_ho, out_ho, extra, lambda p: prog(p * (0.5 if so else 1.0)), log, cancelled)
+            ho_sl = read_fits(out_ho)
+            ho_stars = np.clip(ho.data - ho_sl.data, 0.0, 1.0).astype(np.float32)
+
+            so_sl = None
+            if so is not None:
+                in_so, out_so = wd / "tmp_sxt_in_so.fits", wd / "tmp_sxt_out_so.fits"
+                write_fits(so, in_so)
+                run_rc_astro(exe, "sxt", in_so, out_so, extra, lambda p: prog(0.5 + 0.5 * p), log, cancelled)
+                so_sl = read_fits(out_so)
+                so_stars = np.clip(so.data - so_sl.data, 0.0, 1.0).astype(np.float32)
+                O_s = (so_stars[2] * 0.3 + so_stars[1] * 0.7) * 0.8 + (ho_stars[2] * 0.3 + ho_stars[1] * 0.7) * 0.2
+                stars_img = AstroImage(data=np.stack([so_stars[0], ho_stars[0], O_s], axis=0).astype(np.float32), header=ho.header)
+            else:
+                stars_img = AstroImage(data=ho_stars, header=ho.header)
+            return ho_sl, so_sl, stars_img
+
+        def done(res):
+            ho_sl, so_sl, stars_img = res
+            self.linear_stars = stars_img
+            self.linear_stars_small = downsample(stars_img, LIVE_PROXY_SIDE)
+            self.stars_balance = field_white_balance(stars_img)
+            self._stars_ver += 1
+            self.lbl_stars_status.setText(f"✔ Lineare Sterne gesichert ({stars_img.width}×{stars_img.height} px).")
+            self._set_workspace_images(ho_sl, so_sl, "StarXTerminator (linear)", 5)
+
+        self._run_async(work, done)
+
+    # --- Schritt 7: Stretch-Galerie (6 Vorschauen) & VeraLux HMS ---
+    def _open_stretch_grid(self) -> None:
+        if self.ho_small is None:
+            return
+        if self.is_stretched and QMessageBox.question(self, "Bereits gestreckt",
+                                                      "Das Bild ist bereits gestretcht. Trotzdem Stretch-Auswahl öffnen?") != QMessageBox.Yes:
+            return
+        prof = self.hms_params.profile
+        cards = []
+        for key, label in STRETCH_PRESETS:
+            img_s = apply_stretch_preset(self.ho_small, key, prof)
+            cards.append((key, label, render_rgb8(img_s, display="None")))
+        dlg = StretchGridDialog(cards, self)
+        if dlg.exec() == QDialog.Accepted and dlg.selected_key:
+            self._apply_stretch_preset_full(dlg.selected_key, dlg.selected_label)
+
+    def _apply_stretch_preset_full(self, key: str, label: str) -> None:
+        if self.ho_img is None:
+            return
+        ho, so, prof = self.ho_img, self.so_img, self.hms_params.profile
+
+        def work(log, prog, cancelled):
+            log(f"Wende Stretch-Preset '{label}' in voller Auflösung an…")
+            ho_s = apply_stretch_preset(ho, key, prof)
+            so_s = apply_stretch_preset(so, key, prof) if so is not None else None
+            return ho_s, so_s
+
+        self._run_async(work, lambda res: self._finish_stretch(res[0], res[1], f"Stretch ({label})"))
+
+    def _set_hms(self, name: str, val) -> None:
+        setattr(self.hms_params, name, val)
+        if self.current_step == 6 and self.chk_hms_live.isChecked():
+            self._live_timer.start()
+
+    def _on_hms_mode(self, idx: int) -> None:
+        is_rtu = idx == 0
+        self.hms_params.mode = "ready_to_use" if is_rtu else "scientific"
+        self.hms_rtu_box.setVisible(is_rtu); self.hms_sci_box.setVisible(not is_rtu)
+        if self.chk_hms_live.isChecked():
+            self._live_timer.start()
+
+    def _on_hms_strat(self, val: int) -> None:
+        self.hms_params.color_strategy = val
+        grip, shadow, _ = self.hms_params.effective_color_params()
+        txt = f"Rauschen dämpfen (Shadow {shadow:.1f})" if val < 0 else (f"Lichter schonen (Grip {grip:.2f})" if val > 0 else "Ausgewogen (0)")
+        self.lbl_hms_st.setText(f"Farbstrategie: {txt}")
+        if self.chk_hms_live.isChecked():
+            self._live_timer.start()
+
+    def _hms_auto_calc(self) -> None:
+        if self.ho_small is None:
+            return
+        log_d = hms_auto_solve(self.ho_small, self.hms_params)
+        self.hms_params.log_d = log_d
+        self.sl_hms_d.setValue(log_d, emit=False)
+        if not self.chk_hms_live.isChecked() and not self.is_stretched:
+            self.chk_hms_live.setChecked(True)
+        self.log(f"VeraLux HMS Auto-Solver: Log D = {log_d:.2f}")
+        self._live_timer.start()
+
+    def _apply_hms_full(self) -> None:
+        if self.ho_img is None:
+            return
+        self.hms_params.log_d = self.sl_hms_d.value()
+        p, ho, so = copy.deepcopy(self.hms_params), self.ho_img, self.so_img
+
+        def work(log, prog, cancelled):
+            log(f"Wende VeraLux HMS (Log D={p.log_d:.2f}, b={p.protect_b:.2f}) in voller Auflösung an…")
+            ho_s = hms_stretch(ho, p)
+            so_s = None
+            if so is not None:
+                p_so = copy.deepcopy(p); p_so.log_d = hms_auto_solve(so, p_so)
+                log(f"VeraLux HMS (SO Stack): Log D = {p_so.log_d:.2f}")
+                so_s = hms_stretch(so, p_so)
+            return ho_s, so_s
+
+        self._run_async(work, lambda res: self._finish_stretch(res[0], res[1], f"VeraLux HMS (Log D {p.log_d:.2f})"))
+
+    def _finish_stretch(self, ho_s, so_s, label: str) -> None:
+        self.is_stretched = True
+        self.chk_hms_live.blockSignals(True); self.chk_hms_live.setChecked(False); self.chk_hms_live.blockSignals(False)
+        self.cb_display.blockSignals(True); self.cb_display.setCurrentText("Linear / Original"); self.cb_display.blockSignals(False)
+        self.lines_full = extract_sho_lines(ho_s, so_s); self._lines_ver += 1; self._build_small_lines()
+        if so_s is not None:
+            S, H, O = self.lines_full
+            ho_s = AstroImage(data=np.stack([S, H, O], axis=0), header=ho_s.header)
+            self.cb_nbn_pal.setCurrentText("SHO (Hubble-Palette)")
+        else:
+            self.cb_nbn_pal.setCurrentText("HOO (Ha / OIII)")
+        self._set_workspace_images(ho_s, None, label, 6)
+
+    # --- Schritt 8: Paletten, Feinschliff & Kurven ---
+    def _prepare_lines(self) -> None:
+        if self.ho_img is None:
+            return
+        self.lines_full = extract_sho_lines(self.ho_img, self.so_img); self._lines_ver += 1; self._build_small_lines()
+
+    def _build_small_lines(self) -> None:
+        if self.lines_full is None or self.ho_img is None:
+            return
+        S, H, O = self.lines_full
+        tmp = downsample(AstroImage(data=np.stack([S, H, O], axis=0), header=self.ho_img.header), LIVE_PROXY_SIDE)
+        self.lines_small = (tmp.data[0], tmp.data[1], tmp.data[2])
+
+    def _set_nbn(self, name: str, val) -> None:
+        setattr(self.nbn_params, name, val)
+        if not self.chk_nbn_live.isChecked():
+            self.chk_nbn_live.setChecked(True)
+        self._live_timer.start()
+
+    def _quick_nbn(self, palette: str, scnr: float = 0.0, oiii: float = 1.0, sii: float = 1.0,
+                   blend: float = 0.6, shadow: float = 0.0, hl: float = 1.0) -> None:
+        self.nbn_params.palette = palette
+        self.nbn_params.blend_mode = "Mode1 (Linear)"
+        self.nbn_params.blend_amount = blend
+        self.nbn_params.oiii_boost = oiii
+        self.nbn_params.sii_boost = sii
+        self.nbn_params.scnr = scnr
+        self.nbn_params.shadow_point = shadow
+        self.nbn_params.highlight_reduction = hl
+        self._sync_nbn_ui()
+        self.chk_nbn_live.setChecked(True)
+        self._live_timer.start()
+
+    def _apply_nbn_full(self) -> None:
+        if self.ho_img is None:
+            return
+        if self.lines_full is None:
+            self._prepare_lines()
+        S, H, O = self.lines_full
+        p, orig = copy.deepcopy(self.nbn_params), self.ho_img
+
+        def done(res):
+            self.chk_nbn_live.setChecked(False)
+            self._set_workspace_images(res, None, f"Palette: {p.palette}", 7)
+            self._cv_refresh_histograms()
+
+        self._run_async(lambda log, prog, c: (log(f"Rendere Palette '{p.palette}'…"), apply_nbn(S, H, O, orig, p))[1], done)
+
+    def _apply_polish(self, label: str, fn: Callable) -> None:
+        if self.ho_img is None:
+            return
+        img = self.ho_img
+        strength = self.sl_pol_str.value()
+
+        def done(res):
+            if self.chk_nbn_live.isChecked():
+                self.chk_nbn_live.setChecked(False)
+            self._set_workspace_images(res, None, label, 7)
+            self._cv_refresh_histograms()
+            self.refresh_view()
+
+        self._run_async(lambda log, prog, c: (log(f"Wende '{label}' (Stärke {strength:.2f}) an…"), fn(img, strength))[1], done)
+
+    def _cv_refresh_histograms(self) -> None:
+        if self.ho_small is None:
+            return
+        hwc = np.ascontiguousarray(self.ho_small.data[:3].transpose(1, 2, 0), dtype=np.float32)
+
+        def pdf(a):
+            h, _ = np.histogram(a, bins=256, range=(0.0, 1.0))
+            s = h.sum()
+            return (h / s).astype(np.float32) if s > 0 else h.astype(np.float32)
+
+        for i, c in enumerate(("R", "G", "B")):
+            self.cv_channels[c]["hist"] = pdf(hwc[:, :, i])
+        self.cv_channels["RGB/K"]["hist"] = pdf(np.mean(hwc, axis=2))
+        lab = cv2.cvtColor(hwc, cv2.COLOR_RGB2Lab)
+        self.cv_channels["L"]["hist"] = pdf(lab[:, :, 0] / 100.0)
+        self.cv_channels["C"]["hist"] = pdf(np.clip(np.sqrt(lab[:, :, 1] ** 2 + lab[:, :, 2] ** 2) / 128.0, 0.0, 1.0))
+        self.cv_channels["S"]["hist"] = pdf(cv2.cvtColor(hwc, cv2.COLOR_RGB2HSV)[:, :, 1])
+        self._cv_change_channel(self.cv_chan, trigger_refresh=False)
+
+    def _cv_change_channel(self, name: str, trigger_refresh: bool = True) -> None:
+        self._cv_switching = True
+        try:
+            self.cv_chan = name; c = self.cv_channels[name]
+            mode = "Saturation" if name == "S" else ("Chrominance" if name == "C" else "Standard")
+            self.curve_editor.set_config(QColor(c["color"]), mode)
+            self.curve_editor.load_points(c["points"]); self.curve_editor.set_histogram(c["hist"])
+            re = c["lum_range_enabled"]
+            self.chk_cv_rng.setChecked(re); self.chk_cv_msk.setChecked(c["lum_show_mask"]); self.chk_cv_msk.setEnabled(re)
+            for sl, v in ((self.sl_cv_min, int(c["lum_min"] * 100)), (self.sl_cv_max, int(c["lum_max"] * 100)), (self.sl_cv_fe, int(c["feather_sigma"] * 100))):
+                sl.setEnabled(re); sl.setValue(v)
+            self.curve_editor.set_range(re, c["lum_min"], c["lum_max"])
+        finally:
+            self._cv_switching = False
+        if trigger_refresh:
+            self._live_timer.start()
+
+    def _cv_on_curve_changed(self, b_pct: float, w_pct: float) -> None:
+        self.lbl_cv_clip.setText(f"Blacks: {b_pct:.2f}% | Whites: {w_pct:.2f}%")
+        if self._cv_switching:
+            return
+        pts = self.curve_editor.points
+        is_lin = len(pts) == 2 and pts[0] == [0.0, 0.0] and pts[1] == [1.0, 1.0]
+        self.cv_channels[self.cv_chan]["points"] = [list(p) for p in pts]
+        self.cv_channels[self.cv_chan]["active"] = not is_lin
+        self.cv_channels[self.cv_chan].pop("lut", None)
+        for name, rb in self.cv_radios.items():
+            rb.setText(f"{name} ●" if self.cv_channels[name]["active"] else name)
+        self._live_timer.start()
+
+    def _cv_on_range_toggle(self, on: bool) -> None:
+        if self._cv_switching:
+            return
+        c = self.cv_channels[self.cv_chan]; c["lum_range_enabled"] = on
+        for w in (self.sl_cv_min, self.sl_cv_max, self.sl_cv_fe, self.chk_cv_msk):
+            w.setEnabled(on)
+        if not on:
+            self.chk_cv_msk.setChecked(False)
+        self.curve_editor.set_range(on, c["lum_min"], c["lum_max"])
+        self._live_timer.start()
+
+    def _cv_on_show_mask(self, on: bool) -> None:
+        if not self._cv_switching:
+            self.cv_channels[self.cv_chan]["lum_show_mask"] = on
+            self._live_timer.start()
+
+    def _cv_on_range_sliders(self) -> None:
+        if self._cv_switching:
+            return
+        mn, mx = self.sl_cv_min.value() / 100.0, self.sl_cv_max.value() / 100.0
+        if mn >= mx:
+            mx = min(1.0, mn + 0.05)
+            self.sl_cv_max.blockSignals(True); self.sl_cv_max.setValue(int(mx * 100)); self.sl_cv_max.blockSignals(False)
+        c = self.cv_channels[self.cv_chan]; c["lum_min"], c["lum_max"] = mn, mx
+        self.curve_editor.set_range(c["lum_range_enabled"], mn, mx)
+        self._live_timer.start()
+
+    def _cv_on_feather(self, v: int) -> None:
+        if not self._cv_switching:
+            self.cv_channels[self.cv_chan]["feather_sigma"] = v / 100.0
+            self._live_timer.start()
+
+    def _cv_reset_all(self) -> None:
+        self.cv_channels = self._empty_curves()
+        for name, rb in self.cv_radios.items():
+            rb.setText(name)
+        self._cv_refresh_histograms(); self.refresh_view()
+
+    def _cv_apply_full(self) -> None:
+        if self.ho_img is None or not any(v["active"] for v in self.cv_channels.values()):
+            return
+        img, chs = self.ho_img, copy.deepcopy(self.cv_channels)
+        self._run_async(lambda log, prog, c: (log("Rendere VeraLux Curves…"), CurvesCore.apply_astro(img, chs))[1],
+                        lambda res: (self._cv_reset_all(), self._set_workspace_images(res, None, "VeraLux Curves", 7)))
+
+    def _on_viewer_clicked(self, ix: int, iy: int) -> None:
+        if self.current_step != 7 or self.polish_tabs.currentIndex() != 2 or self.ho_small is None:
+            return
+        if not (0 <= ix < self.ho_small.width and 0 <= iy < self.ho_small.height):
+            return
+        p = [float(self.ho_small.data[c, iy, ix]) for c in range(min(3, self.ho_small.channels))]
+        c = self.cv_chan
+        if c == "RGB/K": val = sum(p) / len(p)
+        elif c in ("R", "G", "B"): val = p[("R", "G", "B").index(c)]
+        elif c == "L": val = 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2]
+        elif c == "S": val = (max(p) - min(p)) / max(p) if max(p) > 0 else 0.0
+        else: val = max(p) - min(p)
+        self.curve_editor.set_pipette(val)
+
+    def _set_sc(self, name: str, val) -> None:
+        setattr(self.sc_params, name, val)
+        if self.current_step in (8, 9):
+            self._live_timer.start()
+
+    def _sc_load_ext_starless(self) -> None:
+        p, _ = QFileDialog.getOpenFileName(self, "Sternloses Bild wählen", self.last_open_dir, "Bilder (*.fits *.fit *.fts *.tif *.tiff)")
+        if p:
+            img = read_any_image(Path(p))
+            if self.work_dir is None:
+                self._reset_project(Path(p).parent, Path(p).stem)
+            self.is_stretched = True
+            self._set_workspace_images(img, None, f"Externes Sternlos: {Path(p).name}", 8, force_fit=True)
+
+    def _sc_load_ext_stars(self) -> None:
+        p, _ = QFileDialog.getOpenFileName(self, "Lineare Sterne (FITS) wählen", self.last_open_dir, "FITS (*.fits *.fit *.fts)")
+        if p:
+            self.linear_stars = read_fits(Path(p))
+            self.linear_stars_small = downsample(self.linear_stars, LIVE_PROXY_SIDE)
+            self.stars_balance = field_white_balance(self.linear_stars)
+            self._stars_ver += 1
+            self.log(f"Lineare Sterne geladen: {Path(p).name}")
+            self.refresh_view()
+
+    def _export_image(self, what: str, ext: str) -> None:
+        if self.ho_img is None:
+            return
+        if what == "stars" and self.linear_stars is None:
+            QMessageBox.information(self, "Hinweis", "Keine separaten linearen Sterne vorhanden (evtl. schon durch Final BlurX eingebacken).")
+            return
+        suffix = {"final": "_final", "starless": "_starless", "stars": "_stars"}[what]
+        filt_map = {"tif": "16-Bit TIFF (*.tif)", "fits": "32-Bit FITS (*.fits)", "png": "PNG (*.png)", "jpg": "JPEG (*.jpg)"}
+        start_dir = Path(self.last_export_dir) if Path(self.last_export_dir).is_dir() else (self.output_dir or Path.home())
+        default = str(start_dir / f"{self.output_name}{suffix}.{ext}")
+        p, _ = QFileDialog.getSaveFileName(self, "Bild speichern", default, filt_map[ext])
+        if not p:
+            return
+        self.last_export_dir = str(Path(p).parent)
+        self.qsettings.setValue("last_export_dir", self.last_export_dir)
+        ho, stars, bal, sp = self.ho_img, self.linear_stars, self.stars_balance, copy.deepcopy(self.sc_params)
+
+        def work(log, prog, cancelled):
+            log(f"Rendere volle Auflösung für {Path(p).name}…")
+            if what == "starless":
+                img_out = ho
+            elif stars is not None and stars.width == ho.width and stars.height == ho.height:
+                fin, st_layer = render_star_composer(ho, stars, bal, sp)
+                img_out = st_layer if what == "stars" else fin
+            else:
+                img_out = ho
+            out_p = Path(p)
+            if ext == "tif":
+                write_tiff16(img_out, out_p)
+            elif ext == "fits":
+                write_fits(img_out, out_p, [f"Nebulastretch {what}"])
+            else:
+                rgb = render_rgb8(img_out, display="None")
+                h, w, _ = rgb.shape
+                QImage(rgb.tobytes(), w, h, w * 3, QImage.Format_RGB888).save(str(out_p), quality=95)
+            return out_p
+
+        def done(out_p):
+            self.completed_steps.add(9)
+            self._update_pills()
+            self._save_tool_settings()
+            self.log(f"✔ Gespeichert: {out_p}")
+
+        self._run_async(work, done)
+
+    # =========================================================================
+    # ANZEIGE-RENDERING & EVENTS
+    # =========================================================================
+
+    def _active_small(self):
+        return self.so_small if (self.cb_stack_view.currentIndex() == 1 and self.so_small is not None) else self.ho_small
+
+    def _active_full_size(self) -> Optional[Tuple[int, int]]:
+        img = self.so_img if (self.cb_stack_view.currentIndex() == 1 and self.so_img is not None) else self.ho_img
+        return (img.width, img.height) if img is not None else None
+
+    def refresh_view(self, force_fit: bool = False) -> None:
+        if not self._ui_ready:
+            return
+        base = self._active_small()
+        if base is None:
+            self.viewer.set_rgb8(None)
+            return
+
+        keep = not force_fit
+        full_sz = self._active_full_size()
+        disp = self.cb_display.currentText()
+        disp_arg = "None" if disp.startswith("Linear") else disp
+
+        if self._space_before:
+            is_live = (
+                (self.current_step == 6 and self.chk_hms_live.isChecked())
+                or (self.current_step == 7 and ((self.polish_tabs.currentIndex() == 0 and self.chk_nbn_live.isChecked())
+                                                or self.polish_tabs.currentIndex() == 2))
+                or (self.current_step in (8, 9) and self.linear_stars_small is not None)
+            )
+            if is_live:
+                d_prev = "Auto (linked)" if (self.current_step == 6 and not self.is_stretched) else "None"
+                self.viewer.set_rgb8(render_rgb8(base, display=d_prev), full_sz, keep_view=keep)
+                return
+            if self._prev_small_cache is not None:
+                self.viewer.set_rgb8(render_rgb8(self._prev_small_cache, display=disp_arg), full_sz, keep_view=keep)
+                return
+
+        if self.current_step == 2 and self._show_bg_model and self.bg_model_small is not None:
+            self.viewer.set_rgb8(render_rgb8(self.bg_model_small, display="Auto (unlinked)"), full_sz, keep_view=keep)
+            return
+
+        if self.current_step == 6 and self.chk_hms_live.isChecked():
+            self.viewer.set_rgb8(render_rgb8(hms_stretch(base, self.hms_params), display="None"), full_sz, keep_view=keep)
+            return
+
+        if self.current_step == 7:
+            tab = self.polish_tabs.currentIndex()
+            if tab == 0 and self.chk_nbn_live.isChecked() and self.lines_small is not None:
+                S, H, O = self.lines_small
+                self.viewer.set_rgb8(render_rgb8(apply_nbn(S, H, O, base, self.nbn_params), display="None"), full_sz, keep_view=keep)
+                return
+            if tab == 2:
+                hwc = np.ascontiguousarray(base.data[:3].transpose(1, 2, 0), dtype=np.float32)
+                c = self.cv_channels[self.cv_chan]
+                if c["lum_range_enabled"] and c["lum_show_mask"]:
+                    m = CurvesCore.compute_luminance_mask(hwc, c["lum_min"], c["lum_max"], c["feather_sigma"])
+                    rgb = np.ascontiguousarray(np.clip(np.dstack([m, m, m]) * 255.0, 0, 255).astype(np.uint8))
+                else:
+                    rgb = np.ascontiguousarray(np.clip(CurvesCore.apply_pipeline_hwc(hwc, self.cv_channels) * 255.0, 0, 255).astype(np.uint8))
+                self.viewer.set_rgb8(rgb, full_sz, keep_view=keep)
+                return
+
+        if self.current_step in (8, 9) and self.linear_stars_small is not None:
+            show_mode = self.sc_view_cb.currentIndex() if self.current_step == 8 else 0
+            if show_mode != 2 and base.width == self.linear_stars_small.width and base.height == self.linear_stars_small.height:
+                fin, st = render_star_composer(base, self.linear_stars_small, self.stars_balance, self.sc_params)
+                self.viewer.set_rgb8(render_rgb8(st if show_mode == 1 else fin, display="None"), full_sz, keep_view=keep)
+                if self.current_step == 9:
+                    self.viewer.set_crop_overlay(self.pending_crop)
+                return
+
+        self.viewer.set_rgb8(render_rgb8(base, display=disp_arg), full_sz, keep_view=keep)
+        self.viewer.set_crop_overlay(self.pending_crop if self.current_step in (1, 9) else None)
+
+    def changeEvent(self, event) -> None:
+        if event.type() == QEvent.WindowDeactivate and self._space_before:
+            self._space_before = False
+            self.lbl_ba.setText("Leertaste: Vorher")
+            self.refresh_view()
+        super().changeEvent(event)
+
+    def keyPressEvent(self, event) -> None:
+        if event.key() == Qt.Key_Space and not event.isAutoRepeat():
+            if not isinstance(self.focusWidget(), (QLineEdit, QPlainTextEdit)):
+                self._space_before = True
+                self.lbl_ba.setText("VORHER")
+                self.refresh_view()
+                return
+        super().keyPressEvent(event)
+
+    def keyReleaseEvent(self, event) -> None:
+        if event.key() == Qt.Key_Space and not event.isAutoRepeat() and self._space_before:
+            self._space_before = False
+            self.lbl_ba.setText("Leertaste: Vorher")
+            self.refresh_view()
+            return
+        super().keyReleaseEvent(event)
+
+    def closeEvent(self, event) -> None:
+        self._save_tool_settings()
+        super().closeEvent(event)
+
+
+def main() -> None:
+    app = QApplication(sys.argv)
+    app.setStyle("Fusion")
+    app.setStyleSheet(STYLESHEET)
+
+    splash = NebulaSplash()
+    splash.show()
+    app.processEvents()
+
+    load_heavy_modules(splash)
+    win = MainWindow()
+    splash.set_progress(100, "Bereit!")
+    win.show()
+    splash.close()
+    sys.exit(app.exec())
+
+
+if __name__ == "__main__":
+    main()
