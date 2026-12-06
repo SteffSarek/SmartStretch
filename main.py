@@ -9,42 +9,53 @@ from typing import Callable, Dict, List, Optional, Tuple
 from PySide6.QtCore import QEvent, Qt, QSettings, QTimer
 from PySide6.QtGui import QColor, QImage, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QComboBox, QDialog, QFileDialog, QFrame, QHBoxLayout,
+    QApplication, QCheckBox, QComboBox, QFileDialog, QFrame, QHBoxLayout,
     QLabel, QLineEdit, QMainWindow, QMessageBox, QPlainTextEdit, QProgressBar,
     QPushButton, QRadioButton, QScrollArea, QStackedWidget, QVBoxLayout, QWidget,
 )
 
+from logger_setup import GuiLogBridge, setup_logging
 from ui_widgets import (
     APP_VERSION, STEP_INFO, STYLESHEET,
-    AboutDialog, ImageViewer, NebulaSplash, SettingsDialog, StretchGridDialog, TaskThread,
+    AboutDialog, ImageViewer, NebulaSplash, SettingsDialog, TaskThread,
 )
 
-LIVE_PROXY_SIDE = 1000
+DISPLAY_SIDE = 2400      # Gestochen scharfe Anzeige (auch beim Zoomen & auf 4K-Monitoren)
+LIVE_PROXY_SIDE = 1200   # Flüssige Live-Slider-Vorschau
 
 np = cv2 = None
 AstroImage = CropRect = None
-apply_crop = downsample = read_any_image = read_fits = None
+apply_crop = read_any_image = read_fits = resize_proxy = None
 render_rgb8 = scan_fits_hdus = union_crop = write_fits = write_tiff16 = None
 build_bxt_args = build_nxt_args = default_windows_paths = inspect_rc_params = None
 run_graxpert = run_rc_astro = None
 AGRParams = run_auto_gradient = None
 AutoCropParams = hybrid_auto_crop = None
-CurvesCore = HMSParams = NBNParams = StarComposerParams = STRETCH_PRESETS = None
-apply_nbn = apply_stretch_preset = crop_by_aspect = extract_sho_lines = None
-field_white_balance = hms_auto_solve = hms_stretch = linear_neutralize = render_star_composer = None
-HistoryManager = build_all_pages = None
+CurvesCore = HMSParams = NBNParams = StarComposerParams = TameCoreParams = None
+STRETCH_PRESETS = analyze_core_hdr = apply_nbn = apply_stretch_preset = crop_by_aspect = None
+extract_sho_lines = field_white_balance = hms_auto_solve = hms_stretch = None
+linear_background_neutralize = render_star_composer = tame_core_hdr = None
+HistoryManager = cleanup_work_dir = build_all_pages = StretchGalleryWidget = None
+
+
+def _to_hwc3(img):
+    """Wandelt 1-Kanal- oder 3-Kanal-AstroImage sicher in float32 (H, W, 3) um (Mono-FITS-sicher)."""
+    if img.channels >= 3:
+        return np.ascontiguousarray(img.data[:3].transpose(1, 2, 0), dtype=np.float32)
+    return np.ascontiguousarray(np.dstack([img.data[0]] * 3), dtype=np.float32)
 
 
 def load_heavy_modules(splash: NebulaSplash) -> None:
     global np, cv2, AstroImage, CropRect
-    global apply_crop, downsample, read_any_image, read_fits
+    global apply_crop, read_any_image, read_fits, resize_proxy
     global render_rgb8, scan_fits_hdus, union_crop, write_fits, write_tiff16
     global build_bxt_args, build_nxt_args, default_windows_paths, inspect_rc_params, run_graxpert, run_rc_astro
     global AGRParams, run_auto_gradient, AutoCropParams, hybrid_auto_crop
-    global CurvesCore, HMSParams, NBNParams, StarComposerParams, STRETCH_PRESETS
-    global apply_nbn, apply_stretch_preset, crop_by_aspect, extract_sho_lines
-    global field_white_balance, hms_auto_solve, hms_stretch, linear_neutralize, render_star_composer
-    global HistoryManager, build_all_pages
+    global CurvesCore, HMSParams, NBNParams, StarComposerParams, TameCoreParams
+    global STRETCH_PRESETS, analyze_core_hdr, apply_nbn, apply_stretch_preset, crop_by_aspect
+    global extract_sho_lines, field_white_balance, hms_auto_solve, hms_stretch
+    global linear_background_neutralize, render_star_composer, tame_core_hdr
+    global HistoryManager, cleanup_work_dir, build_all_pages, StretchGalleryWidget
 
     splash.set_progress(18, "Lade NumPy & OpenCV…")
     import numpy as _np, cv2 as _cv2
@@ -53,9 +64,9 @@ def load_heavy_modules(splash: NebulaSplash) -> None:
     splash.set_progress(45, "Lade FITS- & TIFF-Engine (Astropy)…")
     import astro_core as ac
     AstroImage, CropRect = ac.AstroImage, ac.CropRect
-    apply_crop, downsample = ac.apply_crop, ac.downsample
-    read_any_image, read_fits, render_rgb8 = ac.read_any_image, ac.read_fits, ac.render_rgb8
-    scan_fits_hdus, union_crop, write_fits, write_tiff16 = ac.scan_fits_hdus, ac.union_crop, ac.write_fits, ac.write_tiff16
+    apply_crop, read_any_image, read_fits, resize_proxy = ac.apply_crop, ac.read_any_image, ac.read_fits, ac.resize_proxy
+    render_rgb8, scan_fits_hdus = ac.render_rgb8, ac.scan_fits_hdus
+    union_crop, write_fits, write_tiff16 = ac.union_crop, ac.write_fits, ac.write_tiff16
 
     splash.set_progress(70, "Lade AutoCrop-, Gradienten- & VeraLux-Engines…")
     import external_tools as et
@@ -70,45 +81,55 @@ def load_heavy_modules(splash: NebulaSplash) -> None:
     AutoCropParams, hybrid_auto_crop = ace.AutoCropParams, ace.hybrid_auto_crop
 
     import veralux_engines as ve
-    CurvesCore, HMSParams, NBNParams, StarComposerParams = ve.CurvesCore, ve.HMSParams, ve.NBNParams, ve.StarComposerParams
-    STRETCH_PRESETS = ve.STRETCH_PRESETS
-    apply_nbn, apply_stretch_preset = ve.apply_nbn, ve.apply_stretch_preset
-    crop_by_aspect, extract_sho_lines = ve.crop_by_aspect, ve.extract_sho_lines
-    field_white_balance, hms_auto_solve = ve.field_white_balance, ve.hms_auto_solve
-    hms_stretch, linear_neutralize, render_star_composer = ve.hms_stretch, ve.linear_neutralize, ve.render_star_composer
+    CurvesCore, HMSParams, NBNParams = ve.CurvesCore, ve.HMSParams, ve.NBNParams
+    StarComposerParams, TameCoreParams = ve.StarComposerParams, ve.TameCoreParams
+    STRETCH_PRESETS, analyze_core_hdr = ve.STRETCH_PRESETS, ve.analyze_core_hdr
+    apply_nbn, apply_stretch_preset, crop_by_aspect = ve.apply_nbn, ve.apply_stretch_preset, ve.crop_by_aspect
+    extract_sho_lines, field_white_balance = ve.extract_sho_lines, ve.field_white_balance
+    hms_auto_solve, hms_stretch = ve.hms_auto_solve, ve.hms_stretch
+    linear_background_neutralize = ve.linear_background_neutralize
+    render_star_composer, tame_core_hdr = ve.render_star_composer, ve.tame_core_hdr
 
     splash.set_progress(88, "Starte Oberfläche…")
-    from history_manager import HistoryManager as _HM
+    from history_manager import HistoryManager as _HM, cleanup_work_dir as _CWD
     from ui_pages import build_all_pages as _BAP
-    HistoryManager, build_all_pages = _HM, _BAP
+    from stretch_gallery import StretchGalleryWidget as _SGW
+    HistoryManager, cleanup_work_dir, build_all_pages, StretchGalleryWidget = _HM, _CWD, _BAP, _SGW
 
 
 class MainWindow(QMainWindow):
-    def __init__(self):
+    def __init__(self, logger, log_queue, log_path: Optional[Path]):
         super().__init__()
         self._ui_ready = False
-        self.setWindowTitle(f"Nebulastretch {APP_VERSION} – Linearer Astro-Workflow")
+        self.logger = logger
+        self.log_path = log_path
+        self.setWindowTitle(f"SmartStretch {APP_VERSION} – Linearer Astro-Workflow")
         self.resize(1560, 940)
 
-        self.qsettings = QSettings("Nebulastretch", "App")
+        self.qsettings = QSettings("SmartStretch", "App")
+        self._migrate_legacy_settings()
+
         def_g, def_r = default_windows_paths()
         self.graxpert_path = self.qsettings.value("graxpert_path", def_g) or def_g
         self.rc_astro_path = self.qsettings.value("rc_astro_path", def_r) or def_r
+        self.auto_cleanup_work = self.qsettings.value("auto_cleanup_work", True, type=bool)
         self.last_open_dir = self.qsettings.value("last_open_dir", str(Path.home())) or str(Path.home())
         self.last_export_dir = self.qsettings.value("last_export_dir", self.last_open_dir) or self.last_open_dir
 
         self.work_dir: Optional[Path] = None
         self.output_dir: Optional[Path] = None
-        self.output_name = "Nebulastretch"
+        self.output_name = "SmartStretch"
         self.ho_img = self.so_img = None
-        self.ho_small = self.so_small = None
-        self.bg_model_small = None
-        self.linear_stars = self.linear_stars_small = None
+        self.ho_display = self.so_display = None     # 2400 px scharf für Ansicht
+        self.ho_small = self.so_small = None         # 1200 px schnell für Live-Slider
+        self.bg_model_display = None
+        self.linear_stars = self.linear_stars_display = self.linear_stars_small = None
         self.stars_balance: Tuple[float, float] = (1.0, 1.0)
         self.lines_full = self.lines_small = None
         self._stars_ver = 0
         self._lines_ver = 0
-        self._prev_small_cache = None
+        self._prev_display_cache = None
+        self._gallery_uses_hdr = False
 
         self.history = HistoryManager()
         self.is_stretched = False
@@ -121,6 +142,7 @@ class MainWindow(QMainWindow):
 
         self.ac_params = AutoCropParams()
         self.agr_params = AGRParams()
+        self.hdr_params = TameCoreParams()
         self.hms_params = HMSParams()
         self.nbn_params = NBNParams()
         self.sc_params = StarComposerParams()
@@ -134,6 +156,7 @@ class MainWindow(QMainWindow):
         self._live_timer.timeout.connect(self.refresh_view)
 
         self._build_ui()
+        self._log_bridge = GuiLogBridge(self.log_box, log_queue, self)
         self._load_tool_settings()
 
         for w in self.findChildren(QPushButton) + self.findChildren(QCheckBox) + self.findChildren(QRadioButton):
@@ -144,6 +167,16 @@ class MainWindow(QMainWindow):
         QShortcut(QKeySequence("Ctrl+Y"), self, self.redo)
         self._ui_ready = True
         self.go_to_step(0)
+
+    def _migrate_legacy_settings(self) -> None:
+        """Übernimmt einmalig gespeicherte Pfade & Tool-Einstellungen aus Nebulastretch."""
+        if self.qsettings.value("migrated_from_nebulastretch", False, type=bool):
+            return
+        legacy = QSettings("Nebulastretch", "App")
+        for key in ("graxpert_path", "rc_astro_path", "last_open_dir", "last_export_dir", "tool_settings_json"):
+            if not self.qsettings.contains(key) and legacy.contains(key):
+                self.qsettings.setValue(key, legacy.value(key))
+        self.qsettings.setValue("migrated_from_nebulastretch", True)
 
     @staticmethod
     def _empty_curves() -> Dict[str, dict]:
@@ -162,6 +195,7 @@ class MainWindow(QMainWindow):
         outer = QHBoxLayout(root)
         outer.setContentsMargins(8, 8, 8, 8); outer.setSpacing(10)
 
+        # ---- LINKES PANEL ----
         left = QWidget(); left.setFixedWidth(485)
         left_lay = QVBoxLayout(left); left_lay.setContentsMargins(0, 0, 0, 0); left_lay.setSpacing(7)
 
@@ -172,9 +206,9 @@ class MainWindow(QMainWindow):
             b.clicked.connect(lambda _, idx=i: self._on_pill_clicked(idx))
             pills_row.addWidget(b); self.step_pills.append(b)
         pills_row.addStretch(1)
-        btn_info = QPushButton("ℹ"); btn_info.setFixedSize(30, 30); btn_info.setToolTip("Über Nebulastretch & Lizenzen (GPL-3.0)")
+        btn_info = QPushButton("ℹ"); btn_info.setFixedSize(30, 30); btn_info.setToolTip("Über SmartStretch & Lizenzen (GPL-3.0)")
         btn_info.clicked.connect(lambda: AboutDialog(self).exec())
-        btn_cfg = QPushButton("⚙"); btn_cfg.setFixedSize(30, 30); btn_cfg.setToolTip("Einstellungen (Tool-Pfade)")
+        btn_cfg = QPushButton("⚙"); btn_cfg.setFixedSize(30, 30); btn_cfg.setToolTip("Einstellungen (Tool-Pfade & Aufräumen)")
         btn_cfg.clicked.connect(self._open_settings)
         pills_row.addWidget(btn_info); pills_row.addWidget(btn_cfg)
         left_lay.addLayout(pills_row)
@@ -212,6 +246,7 @@ class MainWindow(QMainWindow):
         nav_row.addWidget(self.btn_prev); nav_row.addWidget(self.lbl_step_done, 1); nav_row.addWidget(self.btn_next)
         left_lay.addLayout(nav_row)
 
+        # ---- RECHTES PANEL ----
         right = QWidget()
         right_lay = QVBoxLayout(right); right_lay.setContentsMargins(0, 0, 0, 0); right_lay.setSpacing(6)
 
@@ -241,10 +276,18 @@ class MainWindow(QMainWindow):
         tb.addWidget(self.lbl_ba)
         right_lay.addLayout(tb)
 
+        self.right_stack = QStackedWidget()
         self.viewer = ImageViewer()
         self.viewer.pixelClicked.connect(self._on_viewer_clicked)
         self.viewer.cropDrawn.connect(self._on_free_crop_drawn)
-        right_lay.addWidget(self.viewer, 1)
+
+        self.stretch_gallery = StretchGalleryWidget()
+        self.stretch_gallery.presetChosen.connect(self._apply_gallery_stretch)
+        self.stretch_gallery.closed.connect(self._close_stretch_gallery)
+
+        self.right_stack.addWidget(self.viewer)
+        self.right_stack.addWidget(self.stretch_gallery)
+        right_lay.addWidget(self.right_stack, 1)
 
         outer.addWidget(left); outer.addWidget(right, 1)
 
@@ -255,9 +298,11 @@ class MainWindow(QMainWindow):
     def _save_tool_settings(self) -> None:
         self.qsettings.setValue("last_open_dir", self.last_open_dir)
         self.qsettings.setValue("last_export_dir", self.last_export_dir)
+        self.qsettings.setValue("auto_cleanup_work", self.auto_cleanup_work)
         data = {
             "ac": asdict(self.ac_params),
             "agr": asdict(self.agr_params),
+            "hdr": asdict(self.hdr_params),
             "hms": asdict(self.hms_params),
             "nbn": asdict(self.nbn_params),
             "sc": asdict(self.sc_params),
@@ -277,29 +322,51 @@ class MainWindow(QMainWindow):
             d = json.loads(raw)
         except Exception:
             return
-        for key, obj, sync in (
-            ("ac", self.ac_params, self._sync_ac_ui),
-            ("agr", self.agr_params, self._sync_agr_ui),
-            ("hms", self.hms_params, self._sync_hms_ui),
-            ("nbn", self.nbn_params, self._sync_nbn_ui),
-            ("sc", self.sc_params, self._sync_sc_ui),
-        ):
-            if key in d:
-                for k, v in d[key].items():
-                    if hasattr(obj, k):
-                        setattr(obj, k, v)
-                sync()
+        if "ac" in d:
+            for k, v in d["ac"].items():
+                if hasattr(self.ac_params, k):
+                    setattr(self.ac_params, k, v)
+            self._sync_ac_ui()
+        if "agr" in d:
+            for k, v in d["agr"].items():
+                if hasattr(self.agr_params, k):
+                    setattr(self.agr_params, k, v)
+            self._sync_agr_ui()
+        if "hdr" in d:
+            for k, v in d["hdr"].items():
+                if hasattr(self.hdr_params, k):
+                    setattr(self.hdr_params, k, v)
+            self._sync_hdr_ui()
+        if "hms" in d:
+            for k, v in d["hms"].items():
+                if hasattr(self.hms_params, k):
+                    setattr(self.hms_params, k, v)
+            self._sync_hms_ui()
+        if "nbn" in d:
+            for k, v in d["nbn"].items():
+                if hasattr(self.nbn_params, k):
+                    setattr(self.nbn_params, k, v)
+            self._sync_nbn_ui()
+        if "sc" in d:
+            for k, v in d["sc"].items():
+                if hasattr(self.sc_params, k):
+                    setattr(self.sc_params, k, v)
+            self._sync_sc_ui()
         if "grax" in d:
             self.sl_grax_sm.setValue(float(d["grax"].get("sm", 0.1)))
             self.cb_grax_corr.setCurrentText(str(d["grax"].get("corr", "Subtraction")))
         if "bxt" in d:
             b = d["bxt"]
-            self.sl_bxt_st.setValue(float(b.get("st", 0.25))); self.sl_bxt_ha.setValue(float(b.get("ha", 0.0)))
-            self.sl_bxt_ns.setValue(float(b.get("ns", 0.50))); self.chk_bxt_auto.setChecked(bool(b.get("auto", True)))
-            self.sl_bxt_psf.setValue(float(b.get("psf", 2.5))); self.ed_bxt_extra.setText(str(b.get("extra", "")))
+            self.sl_bxt_st.setValue(float(b.get("st", 0.50)))
+            self.sl_bxt_ha.setValue(float(b.get("ha", 0.0)))
+            self.sl_bxt_ns.setValue(float(b.get("ns", 0.50)))
+            self.chk_bxt_auto.setChecked(bool(b.get("auto", True)))
+            self.sl_bxt_psf.setValue(float(b.get("psf", 2.5)))
+            self.ed_bxt_extra.setText(str(b.get("extra", "")))
         if "nxt" in d:
             n = d["nxt"]
-            self.sl_nxt_dn.setValue(float(n.get("dn", 0.80))); self.sl_nxt_dt.setValue(float(n.get("dt", 0.15)))
+            self.sl_nxt_dn.setValue(float(n.get("dn", 0.80)))
+            self.sl_nxt_dt.setValue(float(n.get("dt", 0.15)))
             self.ed_nxt_extra.setText(str(n.get("extra", "")))
         if "pol_str" in d:
             self.sl_pol_str.setValue(float(d["pol_str"]))
@@ -323,11 +390,23 @@ class MainWindow(QMainWindow):
         self.agr_params = AGRParams(); self._sync_agr_ui()
 
     def _reset_bxt(self) -> None:
-        self.sl_bxt_st.setValue(0.25); self.sl_bxt_ha.setValue(0.0); self.sl_bxt_ns.setValue(0.50)
+        self.sl_bxt_st.setValue(0.50); self.sl_bxt_ha.setValue(0.0); self.sl_bxt_ns.setValue(0.50)
         self.chk_bxt_auto.setChecked(True); self.sl_bxt_psf.setValue(2.5); self.ed_bxt_extra.clear()
 
     def _reset_nxt(self) -> None:
         self.sl_nxt_dn.setValue(0.80); self.sl_nxt_dt.setValue(0.15); self.ed_nxt_extra.clear()
+
+    def _sync_hdr_ui(self) -> None:
+        p = self.hdr_params
+        self.sl_hdr_str.setValue(p.strength)
+        self.sl_hdr_pct.setValue(p.core_pct)
+        self.sl_hdr_det.setValue(p.detail_preserve)
+
+    def _reset_hdr(self) -> None:
+        self.hdr_params = TameCoreParams(); self._sync_hdr_ui()
+        self._update_hdr_info()
+        if self.current_step == 6 and self.chk_hdr_live.isChecked():
+            self._live_timer.start()
 
     def _sync_hms_ui(self) -> None:
         p = self.hms_params
@@ -369,20 +448,25 @@ class MainWindow(QMainWindow):
         self.sc_params = StarComposerParams(); self._sync_sc_ui(); self._live_timer.start()
 
     # =========================================================================
-    # NAVIGATION, HISTORY & WORKER
+    # NAVIGATION, SCHRITT-RÜCKROLL-ABFRAGE, HISTORY & WORKER
     # =========================================================================
 
     def log(self, msg: str) -> None:
-        self.log_box.appendPlainText(msg)
+        if msg.startswith("✖"):
+            self.logger.error("%s", msg)
+        else:
+            self.logger.info("%s", msg)
 
     def _open_settings(self) -> None:
-        dlg = SettingsDialog(self.graxpert_path, self.rc_astro_path, self)
+        dlg = SettingsDialog(self.graxpert_path, self.rc_astro_path, self.auto_cleanup_work, self)
         if dlg.exec() == SettingsDialog.Accepted:
             self.rc_astro_path = dlg.ed_rc.text().strip()
             self.graxpert_path = dlg.ed_grax.text().strip()
+            self.auto_cleanup_work = dlg.chk_cleanup.isChecked()
             self.qsettings.setValue("rc_astro_path", self.rc_astro_path)
             self.qsettings.setValue("graxpert_path", self.graxpert_path)
-            self.log("Tool-Pfade gespeichert.")
+            self.qsettings.setValue("auto_cleanup_work", self.auto_cleanup_work)
+            self.log("Einstellungen gespeichert.")
 
     def _log_rc_flags(self, product: str) -> None:
         params = inspect_rc_params(self.rc_astro_path, product)
@@ -393,9 +477,14 @@ class MainWindow(QMainWindow):
 
     def _on_pill_clicked(self, idx: int) -> None:
         if idx < self.current_step and self.history.index > 0:
-            target_h = next((i for i in range(self.history.index - 1, -1, -1) if self.history.entries[i].step_idx <= idx), None)
+            target_h = None
+            for i in range(self.history.index - 1, -1, -1):
+                if self.history.entries[i].step_idx <= idx:
+                    target_h = i
+                    break
             if target_h is not None and target_h < self.history.index:
-                cur_e, tgt_e = self.history.entries[self.history.index], self.history.entries[target_h]
+                cur_e = self.history.entries[self.history.index]
+                tgt_e = self.history.entries[target_h]
                 box = QMessageBox(self)
                 box.setWindowTitle(f"Wechsel zu {STEP_INFO[idx][0]}")
                 box.setIcon(QMessageBox.Question)
@@ -405,13 +494,14 @@ class MainWindow(QMainWindow):
                     f"Stand bei Schritt {idx + 1}: <b>#{target_h} ({tgt_e.label})</b><br><br>"
                     "Möchtest du dein aktuelles Bild behalten oder auf diesen früheren Stand zurückrollen?"
                 )
-                box.addButton("Aktuelles Bild behalten", QMessageBox.AcceptRole)
+                b_keep = box.addButton("Aktuelles Bild behalten", QMessageBox.AcceptRole)
                 b_roll = box.addButton(f"Auf Stand #{target_h} zurückrollen", QMessageBox.DestructiveRole)
                 b_cancel = box.addButton("Abbrechen", QMessageBox.RejectRole)
                 box.exec()
-                if box.clickedButton() == b_cancel:
+                clicked = box.clickedButton()
+                if clicked == b_cancel:
                     return
-                if box.clickedButton() == b_roll:
+                if clicked == b_roll:
                     self._restore_history(target_h)
                     self.log(f"◀ Zurückgerollt auf Stand #{target_h}: {tgt_e.label}")
         self.go_to_step(idx)
@@ -419,6 +509,8 @@ class MainWindow(QMainWindow):
     def go_to_step(self, idx: int) -> None:
         self._space_before = False
         self.lbl_ba.setText("Leertaste: Vorher")
+        if idx != 6:
+            self._close_stretch_gallery()
         self.current_step = idx
         self.pages.setCurrentIndex(idx)
         self.lbl_step_title.setText(STEP_INFO[idx][0])
@@ -436,6 +528,9 @@ class MainWindow(QMainWindow):
             self.btn_show_bg.setChecked(False)
         if idx == 6:
             self.chk_hms_live.blockSignals(True); self.chk_hms_live.setChecked(not self.is_stretched); self.chk_hms_live.blockSignals(False)
+            if self.is_stretched:
+                self.chk_hdr_live.blockSignals(True); self.chk_hdr_live.setChecked(False); self.chk_hdr_live.blockSignals(False)
+            self._update_hdr_info()
 
         self.cb_display.blockSignals(True)
         self.cb_display.setCurrentText("Linear / Original" if (self.is_stretched or idx >= 6) else "Auto (linked)")
@@ -472,10 +567,13 @@ class MainWindow(QMainWindow):
     def _set_workspace_images(self, ho, so, label: str, step_idx: int, force_fit: bool = False) -> None:
         self._space_before = False
         self.lbl_ba.setText("Leertaste: Vorher")
-        prev_small = self.ho_small
-        self.ho_img, self.ho_small = ho, downsample(ho, LIVE_PROXY_SIDE)
+        prev_disp = self.ho_display
+        self.ho_img = ho
+        self.ho_display = resize_proxy(ho, DISPLAY_SIDE)
+        self.ho_small = resize_proxy(self.ho_display, LIVE_PROXY_SIDE)
         self.so_img = so
-        self.so_small = downsample(so, LIVE_PROXY_SIDE) if so is not None else None
+        self.so_display = resize_proxy(so, DISPLAY_SIDE) if so is not None else None
+        self.so_small = resize_proxy(self.so_display, LIVE_PROXY_SIDE) if self.so_display is not None else None
         self.cb_stack_view.setVisible(so is not None)
         if so is None:
             self.cb_stack_view.setCurrentIndex(0)
@@ -486,28 +584,40 @@ class MainWindow(QMainWindow):
             self._update_history_ui()
             self._update_pills()
             self.log(f"✔ {label} (Stand #{self.history.index})")
-        if prev_small is not None:
-            self._prev_small_cache = prev_small
+        if prev_disp is not None:
+            self._prev_display_cache = prev_disp
+        if self.current_step == 6:
+            self._update_hdr_info()
         self._save_tool_settings()
         self.refresh_view(force_fit=force_fit)
 
     def _restore_history(self, idx: int) -> None:
         self._space_before = False
         self.lbl_ba.setText("Leertaste: Vorher")
-        entry, ho, so, stars, lines, prev_small = self.history.load_entry(idx, LIVE_PROXY_SIDE)
-        self.ho_img, self.ho_small = ho, downsample(ho, LIVE_PROXY_SIDE)
+        self._close_stretch_gallery()
+        entry, ho, so, stars, lines, prev_disp = self.history.load_entry(idx, DISPLAY_SIDE)
+        self.ho_img = ho
+        self.ho_display = resize_proxy(ho, DISPLAY_SIDE)
+        self.ho_small = resize_proxy(self.ho_display, LIVE_PROXY_SIDE)
         self.so_img = so
-        self.so_small = downsample(so, LIVE_PROXY_SIDE) if so is not None else None
-        self._prev_small_cache = prev_small
+        self.so_display = resize_proxy(so, DISPLAY_SIDE) if so is not None else None
+        self.so_small = resize_proxy(self.so_display, LIVE_PROXY_SIDE) if self.so_display is not None else None
+        self._prev_display_cache = prev_disp
+
+        # Stack-Umschalter auch bei Undo über den Stretch zurück wieder sauber ein-/ausblenden!
+        self.cb_stack_view.setVisible(so is not None)
+        if so is None:
+            self.cb_stack_view.setCurrentIndex(0)
 
         self.linear_stars = stars
         if stars is not None:
-            self.linear_stars_small = downsample(stars, LIVE_PROXY_SIDE)
+            self.linear_stars_display = resize_proxy(stars, DISPLAY_SIDE)
+            self.linear_stars_small = resize_proxy(self.linear_stars_display, LIVE_PROXY_SIDE)
             self.stars_balance = field_white_balance(stars)
             self._stars_ver = entry.stars_ver
             self.lbl_stars_status.setText("✔ Lineare Sterne bereit für Schritt 9.")
         else:
-            self.linear_stars_small = None
+            self.linear_stars_display = self.linear_stars_small = None
             self.lbl_stars_status.setText("Noch keine linearen Sterne extrahiert.")
 
         self.lines_full = lines
@@ -518,8 +628,14 @@ class MainWindow(QMainWindow):
             self.lines_small = None
 
         self.is_stretched = entry.is_stretched
+
+        # Live-Overlays deaktivieren, damit man den wiederhergestellten Stand sofort unverfälscht sieht
+        for chk in (self.chk_hdr_live, self.chk_nbn_live):
+            chk.blockSignals(True); chk.setChecked(False); chk.blockSignals(False)
         if self.current_step == 6:
             self.chk_hms_live.blockSignals(True); self.chk_hms_live.setChecked(not self.is_stretched); self.chk_hms_live.blockSignals(False)
+            self._update_hdr_info()
+
         self.cb_display.blockSignals(True)
         self.cb_display.setCurrentText("Linear / Original" if self.is_stretched else "Auto (linked)")
         self.cb_display.blockSignals(False)
@@ -528,7 +644,7 @@ class MainWindow(QMainWindow):
         self._update_pills()
         if self.current_step == 7:
             self._cv_refresh_histograms()
-        self.refresh_view(force_fit=True)
+        self.refresh_view(force_fit=False)
 
     def undo(self) -> None:
         if self.history.can_undo:
@@ -585,16 +701,19 @@ class MainWindow(QMainWindow):
     # =========================================================================
 
     def _reset_project(self, out_dir: Path, name: str) -> None:
+        if self.auto_cleanup_work and self.work_dir is not None:
+            cleanup_work_dir(self.work_dir)
         self.output_dir = out_dir
-        self.work_dir = out_dir / "Nebulastretch_work"
+        self.work_dir = out_dir / "SmartStretch_work"
         self.output_name = name
         self.last_open_dir = str(out_dir)
         self.qsettings.setValue("last_open_dir", self.last_open_dir)
         self.history.clear(); self.completed_steps.clear()
         self.is_stretched = False
-        self.linear_stars = self.linear_stars_small = None
+        self.linear_stars = self.linear_stars_display = self.linear_stars_small = None
         self.lines_full = self.lines_small = None
-        self._prev_small_cache = None
+        self._prev_display_cache = None
+        self._gallery_uses_hdr = False
 
     def _load_single_or_draco(self) -> None:
         p, _ = QFileDialog.getOpenFileName(self, "FITS-Datei öffnen", self.last_open_dir, "FITS (*.fits *.fit *.fts);;Alle (*.*)")
@@ -617,6 +736,7 @@ class MainWindow(QMainWindow):
                 self.lbl_loaded_info.setText(f"✔ Einzel-Stack: {path.name}\n{ho.width}×{ho.height} px, {ho.channels} Kanäle")
                 self._set_workspace_images(ho, None, f"Geladen: {path.name}", 0, force_fit=True)
         except Exception as e:
+            self.logger.exception("Fehler beim Laden von %s", path)
             QMessageBox.critical(self, "Fehler beim Laden", str(e))
 
     def _load_two_stacks(self) -> None:
@@ -634,6 +754,7 @@ class MainWindow(QMainWindow):
             self.lbl_loaded_info.setText(f"✔ Zwei Stacks (SHO):\nSO: {Path(p_so).name}\nHO: {Path(p_ho).name}\n{ho.width}×{ho.height} px")
             self._set_workspace_images(ho, so, "Geladen: SO + HO", 0, force_fit=True)
         except Exception as e:
+            self.logger.exception("Fehler beim Laden der zwei Stacks (%s, %s)", p_so, p_ho)
             QMessageBox.critical(self, "Fehler", str(e))
 
     def _set_crop_spins(self, r) -> None:
@@ -692,7 +813,8 @@ class MainWindow(QMainWindow):
         so2 = apply_crop(self.so_img, r) if self.so_img is not None else None
         if self.linear_stars is not None:
             self.linear_stars = apply_crop(self.linear_stars, r)
-            self.linear_stars_small = downsample(self.linear_stars, LIVE_PROXY_SIDE)
+            self.linear_stars_display = resize_proxy(self.linear_stars, DISPLAY_SIDE)
+            self.linear_stars_small = resize_proxy(self.linear_stars_display, LIVE_PROXY_SIDE)
             self._stars_ver += 1
         if self.lines_full is not None:
             S, H, O = self.lines_full
@@ -708,21 +830,13 @@ class MainWindow(QMainWindow):
         ho2, so2 = fn(self.ho_img), (fn(self.so_img) if self.so_img is not None else None)
         if self.linear_stars is not None:
             self.linear_stars = fn(self.linear_stars)
-            self.linear_stars_small = downsample(self.linear_stars, LIVE_PROXY_SIDE)
+            self.linear_stars_display = resize_proxy(self.linear_stars, DISPLAY_SIDE)
+            self.linear_stars_small = resize_proxy(self.linear_stars_display, LIVE_PROXY_SIDE)
             self._stars_ver += 1
         self.lines_full = self.lines_small = None
         self._set_workspace_images(ho2, so2, label, 1, force_fit=True)
 
-    def _run_linear_neutralize(self) -> None:
-        if self.ho_img is None:
-            return
-        ho, so = self.ho_img, self.so_img
-        self._run_async(
-            lambda log, prog, c: (log("Neutralisiere linearen Hintergrund…"),
-                                  (linear_neutralize(ho), linear_neutralize(so) if so is not None else None))[1],
-            lambda res: self._set_workspace_images(res[0], res[1], "Hintergrund linear neutralisiert", 2),
-        )
-
+    # --- Schritt 3: AutoGradientRemoval, lineare Neutralisierung & GraXpert ---
     def _run_agr(self) -> None:
         if self.ho_img is None:
             return
@@ -736,11 +850,24 @@ class MainWindow(QMainWindow):
 
         def done(res):
             ho_c, so_c, bg = res
-            self.bg_model_small = downsample(bg, LIVE_PROXY_SIDE)
+            self.bg_model_display = resize_proxy(bg, DISPLAY_SIDE)
             self.btn_show_bg.setEnabled(True)
             self._set_workspace_images(ho_c, so_c, f"AutoGradientRemoval (Scale {p.scale:.1f})", 2)
 
         self._run_async(work, done)
+
+    def _run_linear_bg_neutralize(self) -> None:
+        if self.ho_img is None:
+            return
+        ho, so = self.ho_img, self.so_img
+
+        def work(log, prog, cancelled):
+            log("Neutralisiere linearen Hintergrund (R/G/B-Mediane)…")
+            ho_c = linear_background_neutralize(ho)
+            so_c = linear_background_neutralize(so) if so is not None else None
+            return ho_c, so_c
+
+        self._run_async(work, lambda res: self._set_workspace_images(res[0], res[1], "Hintergrund neutralisiert (linear)", 2))
 
     def _toggle_bg_model(self, show: bool) -> None:
         self._show_bg_model = show
@@ -769,11 +896,12 @@ class MainWindow(QMainWindow):
         def done(res):
             ho_c, so_c, bg = res
             if bg is not None:
-                self.bg_model_small = downsample(bg, LIVE_PROXY_SIDE); self.btn_show_bg.setEnabled(True)
+                self.bg_model_display = resize_proxy(bg, DISPLAY_SIDE); self.btn_show_bg.setEnabled(True)
             self._set_workspace_images(ho_c, so_c, f"GraXpert ({corr})", 2)
 
         self._run_async(work, done)
 
+    # --- Schritte 4, 5, 6, 10: RC-Astro ---
     def _run_bxt(self, st: float, ha: float, ns: float, auto_psf: bool, psf: float, label: str, step_idx: int, extra: str = "") -> None:
         if self.ho_img is not None and self.work_dir is not None:
             self._run_rc_step("bxt", build_bxt_args(self.rc_astro_path, st, ha, ns, auto_psf, psf, extra), label, step_idx)
@@ -829,7 +957,7 @@ class MainWindow(QMainWindow):
             return read_fits(out_p)
 
         def done(res):
-            self.linear_stars = self.linear_stars_small = None
+            self.linear_stars = self.linear_stars_display = self.linear_stars_small = None
             self._stars_ver += 1
             self._set_workspace_images(res, None, f"Final BlurX ({st:.2f}/{ns:.2f})", 9)
 
@@ -868,7 +996,8 @@ class MainWindow(QMainWindow):
         def done(res):
             ho_sl, so_sl, stars_img = res
             self.linear_stars = stars_img
-            self.linear_stars_small = downsample(stars_img, LIVE_PROXY_SIDE)
+            self.linear_stars_display = resize_proxy(stars_img, DISPLAY_SIDE)
+            self.linear_stars_small = resize_proxy(self.linear_stars_display, LIVE_PROXY_SIDE)
             self.stars_balance = field_white_balance(stars_img)
             self._stars_ver += 1
             self.lbl_stars_status.setText(f"✔ Lineare Sterne gesichert ({stars_img.width}×{stars_img.height} px).")
@@ -876,34 +1005,119 @@ class MainWindow(QMainWindow):
 
         self._run_async(work, done)
 
-    # --- Schritt 7: Stretch-Galerie (6 Vorschauen) & VeraLux HMS ---
-    def _open_stretch_grid(self) -> None:
+    # --- Schritt 7: Kern zähmen (HDR), 6er Stretch-Galerie & VeraLux HMS ---
+    def _update_hdr_info(self) -> None:
         if self.ho_small is None:
+            self.lbl_hdr_info.setText("Für helle Kerne (Orionnebel, Galaxien): holt Lichter vor dem Stretch herunter.")
             return
-        if self.is_stretched and QMessageBox.question(self, "Bereits gestreckt",
-                                                      "Das Bild ist bereits gestretcht. Trotzdem Stretch-Auswahl öffnen?") != QMessageBox.Yes:
-            return
-        prof = self.hms_params.profile
-        cards = []
-        for key, label in STRETCH_PRESETS:
-            img_s = apply_stretch_preset(self.ho_small, key, prof)
-            cards.append((key, label, render_rgb8(img_s, display="None")))
-        dlg = StretchGridDialog(cards, self)
-        if dlg.exec() == QDialog.Accepted and dlg.selected_key:
-            self._apply_stretch_preset_full(dlg.selected_key, dlg.selected_label)
+        r_orig, r_target, has_core = analyze_core_hdr(self._active_small(), self.hdr_params)
+        if not has_core:
+            self.lbl_hdr_info.setText("Kein stark überstrahlter Kern erkannt (Kontrast moderat).")
+        else:
+            self.lbl_hdr_info.setText(
+                f"Der Kern ist <b>{r_orig:.1f}×</b> so hell wie dort, wo er beginnt; "
+                f"übrig bleibt das <b>{r_target:.1f}×</b>."
+            )
 
-    def _apply_stretch_preset_full(self, key: str, label: str) -> None:
+    def _set_hdr(self, name: str, val) -> None:
+        setattr(self.hdr_params, name, val)
+        self._update_hdr_info()
+        if self.current_step == 6:
+            if not self.chk_hdr_live.isChecked() and not self.is_stretched:
+                self.chk_hdr_live.blockSignals(True)
+                self.chk_hdr_live.setChecked(True)
+                self.chk_hdr_live.blockSignals(False)
+            self._live_timer.start()
+
+    def _on_hdr_toggled(self) -> None:
+        if self.current_step == 6:
+            self._live_timer.start()
+
+    def _apply_hdr_core(self) -> None:
         if self.ho_img is None:
             return
+        if self.is_stretched:
+            if QMessageBox.question(
+                self, "Bild ist schon gestreckt",
+                "Kern zähmen (HDR) wirkt am besten vor dem Stretch auf linearen Daten. Trotzdem anwenden?"
+            ) != QMessageBox.Yes:
+                return
+        p, ho, so = copy.deepcopy(self.hdr_params), self.ho_img, self.so_img
+
+        def work(log, prog, cancelled):
+            log(f"Zähme Kern (HDR: Stärke {p.strength:.0f}%, Kern-Anteil {p.core_pct:.1f}%)…")
+            ho_c = tame_core_hdr(ho, p)
+            so_c = tame_core_hdr(so, p) if so is not None else None
+            return ho_c, so_c
+
+        def done(res):
+            self.chk_hdr_live.blockSignals(True)
+            self.chk_hdr_live.setChecked(False)
+            self.chk_hdr_live.blockSignals(False)
+            self._set_workspace_images(res[0], res[1], f"Kern zähmen (HDR {p.strength:.0f}%)", 6)
+
+        self._run_async(work, done)
+
+    def _open_stretch_gallery(self) -> None:
+        if self.ho_small is None:
+            return
+        if self.is_stretched:
+            if QMessageBox.question(self, "Bild ist schon gestreckt",
+                                    "Das Bild wurde bereits gestreckt. Nochmal den 6er Stretch-Vergleich öffnen?") != QMessageBox.Yes:
+                return
+        self._gallery_uses_hdr = False
+        if self.chk_hdr_live.isChecked() and self.hdr_params.strength > 0.5:
+            ans = QMessageBox.question(
+                self, "Kern-Zähmung mit einbeziehen?",
+                "Die Live-Vorschau für „Kern zähmen (HDR)“ ist aktiv, aber noch nicht einzeln angewendet.\n\n"
+                "Soll die Kern-Zähmung im 6er Stretch-Vergleich und beim anschließenden Anwenden direkt mit eingerechnet werden?"
+            )
+            self._gallery_uses_hdr = (ans == QMessageBox.Yes)
+        src = tame_core_hdr(self.ho_small, self.hdr_params) if self._gallery_uses_hdr else self.ho_small
+        self.right_stack.setCurrentIndex(1)
+        self.stretch_gallery.set_source(src)
+
+    def _close_stretch_gallery(self) -> None:
+        self._gallery_uses_hdr = False
+        if hasattr(self, "right_stack") and self.right_stack.currentIndex() != 0:
+            self.right_stack.setCurrentIndex(0)
+
+    def _finish_stretch(self, ho_s, so_s, label: str) -> None:
+        self.is_stretched = True
+        self.chk_hdr_live.blockSignals(True); self.chk_hdr_live.setChecked(False); self.chk_hdr_live.blockSignals(False)
+        self.chk_hms_live.blockSignals(True); self.chk_hms_live.setChecked(False); self.chk_hms_live.blockSignals(False)
+        self.cb_display.blockSignals(True); self.cb_display.setCurrentText("Linear / Original"); self.cb_display.blockSignals(False)
+        self.lines_full = extract_sho_lines(ho_s, so_s); self._lines_ver += 1; self._build_small_lines()
+        if so_s is not None:
+            S, H, O = self.lines_full
+            ho_s = AstroImage(data=np.stack([S, H, O], axis=0), header=ho_s.header)
+            self.cb_nbn_pal.setCurrentText("SHO (Hubble-Palette)")
+        else:
+            self.cb_nbn_pal.setCurrentText("HOO (Ha / OIII)")
+        self._set_workspace_images(ho_s, None, label, 6)
+
+    def _apply_gallery_stretch(self, preset_id: str, linked: bool) -> None:
+        use_hdr = self._gallery_uses_hdr
+        hdr_p = copy.deepcopy(self.hdr_params)
+        self._close_stretch_gallery()
+        if self.ho_img is None:
+            return
+        title = next((t for pid, t, _, _ in STRETCH_PRESETS if pid == preset_id), preset_id)
         ho, so, prof = self.ho_img, self.so_img, self.hms_params.profile
 
         def work(log, prog, cancelled):
-            log(f"Wende Stretch-Preset '{label}' in voller Auflösung an…")
-            ho_s = apply_stretch_preset(ho, key, prof)
-            so_s = apply_stretch_preset(so, key, prof) if so is not None else None
+            ho_in, so_in = ho, so
+            if use_hdr and hdr_p.strength > 0.5:
+                log(f"Wende Kern-Zähmung (HDR {hdr_p.strength:.0f}%) vor dem Stretch an…")
+                ho_in = tame_core_hdr(ho_in, hdr_p)
+                so_in = tame_core_hdr(so_in, hdr_p) if so_in is not None else None
+            log(f"Wende Stretch '{title}' ({'linked' if linked else 'unlinked'}) in voller Auflösung an…")
+            ho_s = apply_stretch_preset(ho_in, preset_id, linked=linked, profile=prof)
+            so_s = apply_stretch_preset(so_in, preset_id, linked=linked, profile=prof) if so_in is not None else None
             return ho_s, so_s
 
-        self._run_async(work, lambda res: self._finish_stretch(res[0], res[1], f"Stretch ({label})"))
+        lbl = f"HDR + Stretch: {title}" if use_hdr else f"Stretch: {title}"
+        self._run_async(work, lambda res: self._finish_stretch(res[0], res[1], lbl))
 
     def _set_hms(self, name: str, val) -> None:
         setattr(self.hms_params, name, val)
@@ -928,7 +1142,8 @@ class MainWindow(QMainWindow):
     def _hms_auto_calc(self) -> None:
         if self.ho_small is None:
             return
-        log_d = hms_auto_solve(self.ho_small, self.hms_params)
+        src = tame_core_hdr(self.ho_small, self.hdr_params) if (self.chk_hdr_live.isChecked() and self.hdr_params.strength > 0.5) else self.ho_small
+        log_d = hms_auto_solve(src, self.hms_params)
         self.hms_params.log_d = log_d
         self.sl_hms_d.setValue(log_d, emit=False)
         if not self.chk_hms_live.isChecked() and not self.is_stretched:
@@ -939,33 +1154,41 @@ class MainWindow(QMainWindow):
     def _apply_hms_full(self) -> None:
         if self.ho_img is None:
             return
+        use_hdr = False
+        hdr_p = copy.deepcopy(self.hdr_params)
+        if self.chk_hdr_live.isChecked() and hdr_p.strength > 0.5:
+            ans = QMessageBox.question(
+                self, "Aktive Kern-Zähmung mit anwenden?",
+                "Die Live-Vorschau für „Kern zähmen (HDR)“ ist noch aktiv.\n\n"
+                "Soll die Kern-Zähmung vor dem HMS-Stretch in voller Auflösung mit angewendet werden?",
+                QMessageBox.Yes | QMessageBox.No | QMessageBox.Cancel,
+                QMessageBox.Yes,
+            )
+            if ans == QMessageBox.Cancel:
+                return
+            use_hdr = (ans == QMessageBox.Yes)
+
+        self._close_stretch_gallery()
         self.hms_params.log_d = self.sl_hms_d.value()
         p, ho, so = copy.deepcopy(self.hms_params), self.ho_img, self.so_img
 
         def work(log, prog, cancelled):
+            ho_in, so_in = ho, so
+            if use_hdr:
+                log(f"Wende Kern-Zähmung (HDR {hdr_p.strength:.0f}%) vor dem HMS-Stretch an…")
+                ho_in = tame_core_hdr(ho_in, hdr_p)
+                so_in = tame_core_hdr(so_in, hdr_p) if so_in is not None else None
             log(f"Wende VeraLux HMS (Log D={p.log_d:.2f}, b={p.protect_b:.2f}) in voller Auflösung an…")
-            ho_s = hms_stretch(ho, p)
+            ho_s = hms_stretch(ho_in, p)
             so_s = None
-            if so is not None:
-                p_so = copy.deepcopy(p); p_so.log_d = hms_auto_solve(so, p_so)
+            if so_in is not None:
+                p_so = copy.deepcopy(p); p_so.log_d = hms_auto_solve(so_in, p_so)
                 log(f"VeraLux HMS (SO Stack): Log D = {p_so.log_d:.2f}")
-                so_s = hms_stretch(so, p_so)
+                so_s = hms_stretch(so_in, p_so)
             return ho_s, so_s
 
-        self._run_async(work, lambda res: self._finish_stretch(res[0], res[1], f"VeraLux HMS (Log D {p.log_d:.2f})"))
-
-    def _finish_stretch(self, ho_s, so_s, label: str) -> None:
-        self.is_stretched = True
-        self.chk_hms_live.blockSignals(True); self.chk_hms_live.setChecked(False); self.chk_hms_live.blockSignals(False)
-        self.cb_display.blockSignals(True); self.cb_display.setCurrentText("Linear / Original"); self.cb_display.blockSignals(False)
-        self.lines_full = extract_sho_lines(ho_s, so_s); self._lines_ver += 1; self._build_small_lines()
-        if so_s is not None:
-            S, H, O = self.lines_full
-            ho_s = AstroImage(data=np.stack([S, H, O], axis=0), header=ho_s.header)
-            self.cb_nbn_pal.setCurrentText("SHO (Hubble-Palette)")
-        else:
-            self.cb_nbn_pal.setCurrentText("HOO (Ha / OIII)")
-        self._set_workspace_images(ho_s, None, label, 6)
+        lbl = f"HDR + VeraLux HMS (Log D {p.log_d:.2f})" if use_hdr else f"VeraLux HMS (Log D {p.log_d:.2f})"
+        self._run_async(work, lambda res: self._finish_stretch(res[0], res[1], lbl))
 
     # --- Schritt 8: Paletten, Feinschliff & Kurven ---
     def _prepare_lines(self) -> None:
@@ -977,7 +1200,7 @@ class MainWindow(QMainWindow):
         if self.lines_full is None or self.ho_img is None:
             return
         S, H, O = self.lines_full
-        tmp = downsample(AstroImage(data=np.stack([S, H, O], axis=0), header=self.ho_img.header), LIVE_PROXY_SIDE)
+        tmp = resize_proxy(AstroImage(data=np.stack([S, H, O], axis=0), header=self.ho_img.header), LIVE_PROXY_SIDE)
         self.lines_small = (tmp.data[0], tmp.data[1], tmp.data[2])
 
     def _set_nbn(self, name: str, val) -> None:
@@ -986,14 +1209,14 @@ class MainWindow(QMainWindow):
             self.chk_nbn_live.setChecked(True)
         self._live_timer.start()
 
-    def _quick_nbn(self, palette: str, scnr: float = 0.0, oiii: float = 1.0, sii: float = 1.0,
-                   blend: float = 0.6, shadow: float = 0.0, hl: float = 1.0) -> None:
+    def _quick_nbn(self, palette: str, scnr: float = 0.0, oiii: float = 1.4, sii: float = 1.0,
+                   blend: float = 0.6, shadow: float = 0.85, hl: float = 1.15) -> None:
         self.nbn_params.palette = palette
         self.nbn_params.blend_mode = "Mode1 (Linear)"
-        self.nbn_params.blend_amount = blend
+        self.nbn_params.scnr = scnr
         self.nbn_params.oiii_boost = oiii
         self.nbn_params.sii_boost = sii
-        self.nbn_params.scnr = scnr
+        self.nbn_params.blend_amount = blend
         self.nbn_params.shadow_point = shadow
         self.nbn_params.highlight_reduction = hl
         self._sync_nbn_ui()
@@ -1033,7 +1256,7 @@ class MainWindow(QMainWindow):
     def _cv_refresh_histograms(self) -> None:
         if self.ho_small is None:
             return
-        hwc = np.ascontiguousarray(self.ho_small.data[:3].transpose(1, 2, 0), dtype=np.float32)
+        hwc = _to_hwc3(self.ho_small)
 
         def pdf(a):
             h, _ = np.histogram(a, bins=256, range=(0.0, 1.0))
@@ -1129,15 +1352,20 @@ class MainWindow(QMainWindow):
             return
         if not (0 <= ix < self.ho_small.width and 0 <= iy < self.ho_small.height):
             return
-        p = [float(self.ho_small.data[c, iy, ix]) for c in range(min(3, self.ho_small.channels))]
+        if self.ho_small.channels >= 3:
+            p = [float(self.ho_small.data[c, iy, ix]) for c in range(3)]
+        else:
+            v = float(self.ho_small.data[0, iy, ix])
+            p = [v, v, v]
         c = self.cv_chan
-        if c == "RGB/K": val = sum(p) / len(p)
+        if c == "RGB/K": val = sum(p) / 3.0
         elif c in ("R", "G", "B"): val = p[("R", "G", "B").index(c)]
         elif c == "L": val = 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2]
         elif c == "S": val = (max(p) - min(p)) / max(p) if max(p) > 0 else 0.0
         else: val = max(p) - min(p)
         self.curve_editor.set_pipette(val)
 
+    # --- Schritt 9 & 10: StarComposer & Export ---
     def _set_sc(self, name: str, val) -> None:
         setattr(self.sc_params, name, val)
         if self.current_step in (8, 9):
@@ -1156,7 +1384,8 @@ class MainWindow(QMainWindow):
         p, _ = QFileDialog.getOpenFileName(self, "Lineare Sterne (FITS) wählen", self.last_open_dir, "FITS (*.fits *.fit *.fts)")
         if p:
             self.linear_stars = read_fits(Path(p))
-            self.linear_stars_small = downsample(self.linear_stars, LIVE_PROXY_SIDE)
+            self.linear_stars_display = resize_proxy(self.linear_stars, DISPLAY_SIDE)
+            self.linear_stars_small = resize_proxy(self.linear_stars_display, LIVE_PROXY_SIDE)
             self.stars_balance = field_white_balance(self.linear_stars)
             self._stars_ver += 1
             self.log(f"Lineare Sterne geladen: {Path(p).name}")
@@ -1192,7 +1421,7 @@ class MainWindow(QMainWindow):
             if ext == "tif":
                 write_tiff16(img_out, out_p)
             elif ext == "fits":
-                write_fits(img_out, out_p, [f"Nebulastretch {what}"])
+                write_fits(img_out, out_p, [f"SmartStretch {what}"])
             else:
                 rgb = render_rgb8(img_out, display="None")
                 h, w, _ = rgb.shape
@@ -1208,8 +1437,11 @@ class MainWindow(QMainWindow):
         self._run_async(work, done)
 
     # =========================================================================
-    # ANZEIGE-RENDERING & EVENTS
+    # DUAL-AUFLÖSUNGS-RENDERING (2400 px SCHARF für Ansicht, 1200 px für Live-Slider)
     # =========================================================================
+
+    def _active_display(self):
+        return self.so_display if (self.cb_stack_view.currentIndex() == 1 and self.so_display is not None) else self.ho_display
 
     def _active_small(self):
         return self.so_small if (self.cb_stack_view.currentIndex() == 1 and self.so_small is not None) else self.ho_small
@@ -1221,8 +1453,9 @@ class MainWindow(QMainWindow):
     def refresh_view(self, force_fit: bool = False) -> None:
         if not self._ui_ready:
             return
-        base = self._active_small()
-        if base is None:
+        disp_img = self._active_display()
+        small_img = self._active_small()
+        if disp_img is None or small_img is None:
             self.viewer.set_rgb8(None)
             return
 
@@ -1231,37 +1464,47 @@ class MainWindow(QMainWindow):
         disp = self.cb_display.currentText()
         disp_arg = "None" if disp.startswith("Linear") else disp
 
+        # Leertaste = Vorher
         if self._space_before:
             is_live = (
-                (self.current_step == 6 and self.chk_hms_live.isChecked())
+                (self.current_step == 6 and (self.chk_hms_live.isChecked() or self.chk_hdr_live.isChecked()))
                 or (self.current_step == 7 and ((self.polish_tabs.currentIndex() == 0 and self.chk_nbn_live.isChecked())
                                                 or self.polish_tabs.currentIndex() == 2))
                 or (self.current_step in (8, 9) and self.linear_stars_small is not None)
             )
             if is_live:
-                d_prev = "Auto (linked)" if (self.current_step == 6 and not self.is_stretched) else "None"
-                self.viewer.set_rgb8(render_rgb8(base, display=d_prev), full_sz, keep_view=keep)
+                if self.current_step == 6 and self.chk_hms_live.isChecked() and not self.is_stretched:
+                    d_prev = "Auto (linked)"
+                elif self.current_step == 6 and self.chk_hdr_live.isChecked():
+                    d_prev = disp_arg
+                else:
+                    d_prev = "None"
+                self.viewer.set_rgb8(render_rgb8(disp_img, display=d_prev), full_sz, keep_view=keep)
                 return
-            if self._prev_small_cache is not None:
-                self.viewer.set_rgb8(render_rgb8(self._prev_small_cache, display=disp_arg), full_sz, keep_view=keep)
+            if self._prev_display_cache is not None:
+                self.viewer.set_rgb8(render_rgb8(self._prev_display_cache, display=disp_arg), full_sz, keep_view=keep)
                 return
 
-        if self.current_step == 2 and self._show_bg_model and self.bg_model_small is not None:
-            self.viewer.set_rgb8(render_rgb8(self.bg_model_small, display="Auto (unlinked)"), full_sz, keep_view=keep)
+        if self.current_step == 2 and self._show_bg_model and self.bg_model_display is not None:
+            self.viewer.set_rgb8(render_rgb8(self.bg_model_display, display="Auto (unlinked)"), full_sz, keep_view=keep)
             return
 
-        if self.current_step == 6 and self.chk_hms_live.isChecked():
-            self.viewer.set_rgb8(render_rgb8(hms_stretch(base, self.hms_params), display="None"), full_sz, keep_view=keep)
+        if self.current_step == 6 and (self.chk_hdr_live.isChecked() or self.chk_hms_live.isChecked()):
+            src = tame_core_hdr(small_img, self.hdr_params) if (self.chk_hdr_live.isChecked() and self.hdr_params.strength > 0.5) else small_img
+            if self.chk_hms_live.isChecked():
+                self.viewer.set_rgb8(render_rgb8(hms_stretch(src, self.hms_params), display="None"), full_sz, keep_view=keep)
+            else:
+                self.viewer.set_rgb8(render_rgb8(src, display=disp_arg), full_sz, keep_view=keep)
             return
 
         if self.current_step == 7:
             tab = self.polish_tabs.currentIndex()
             if tab == 0 and self.chk_nbn_live.isChecked() and self.lines_small is not None:
                 S, H, O = self.lines_small
-                self.viewer.set_rgb8(render_rgb8(apply_nbn(S, H, O, base, self.nbn_params), display="None"), full_sz, keep_view=keep)
+                self.viewer.set_rgb8(render_rgb8(apply_nbn(S, H, O, small_img, self.nbn_params), display="None"), full_sz, keep_view=keep)
                 return
             if tab == 2:
-                hwc = np.ascontiguousarray(base.data[:3].transpose(1, 2, 0), dtype=np.float32)
+                hwc = _to_hwc3(small_img)
                 c = self.cv_channels[self.cv_chan]
                 if c["lum_range_enabled"] and c["lum_show_mask"]:
                     m = CurvesCore.compute_luminance_mask(hwc, c["lum_min"], c["lum_max"], c["feather_sigma"])
@@ -1271,16 +1514,23 @@ class MainWindow(QMainWindow):
                 self.viewer.set_rgb8(rgb, full_sz, keep_view=keep)
                 return
 
-        if self.current_step in (8, 9) and self.linear_stars_small is not None:
-            show_mode = self.sc_view_cb.currentIndex() if self.current_step == 8 else 0
-            if show_mode != 2 and base.width == self.linear_stars_small.width and base.height == self.linear_stars_small.height:
-                fin, st = render_star_composer(base, self.linear_stars_small, self.stars_balance, self.sc_params)
+        # Schritt 9 (Live-Slider auf 1200 px) & Schritt 10 (scharfe 2400 px Ansicht mit Sternen!)
+        if self.current_step == 8 and self.linear_stars_small is not None:
+            show_mode = self.sc_view_cb.currentIndex()
+            if show_mode != 2 and small_img.width == self.linear_stars_small.width and small_img.height == self.linear_stars_small.height:
+                fin, st = render_star_composer(small_img, self.linear_stars_small, self.stars_balance, self.sc_params)
                 self.viewer.set_rgb8(render_rgb8(st if show_mode == 1 else fin, display="None"), full_sz, keep_view=keep)
-                if self.current_step == 9:
-                    self.viewer.set_crop_overlay(self.pending_crop)
                 return
 
-        self.viewer.set_rgb8(render_rgb8(base, display=disp_arg), full_sz, keep_view=keep)
+        if self.current_step == 9 and self.linear_stars_display is not None:
+            if disp_img.width == self.linear_stars_display.width and disp_img.height == self.linear_stars_display.height:
+                fin, _ = render_star_composer(disp_img, self.linear_stars_display, self.stars_balance, self.sc_params)
+                self.viewer.set_rgb8(render_rgb8(fin, display="None"), full_sz, keep_view=keep)
+                self.viewer.set_crop_overlay(self.pending_crop)
+                return
+
+        # Standard-Ansicht: immer gestochen scharfe 2400 px!
+        self.viewer.set_rgb8(render_rgb8(disp_img, display=disp_arg), full_sz, keep_view=keep)
         self.viewer.set_crop_overlay(self.pending_crop if self.current_step in (1, 9) else None)
 
     def changeEvent(self, event) -> None:
@@ -1309,10 +1559,17 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event) -> None:
         self._save_tool_settings()
+        if self.auto_cleanup_work and self.work_dir is not None:
+            cleanup_work_dir(self.work_dir)
+        self.logger.info("SmartStretch beendet.")
+        self._log_bridge.stop()
         super().closeEvent(event)
 
 
 def main() -> None:
+    logger, log_queue, log_path = setup_logging()
+    logger.info("SmartStretch %s gestartet (Logdatei: %s)", APP_VERSION, log_path)
+
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
     app.setStyleSheet(STYLESHEET)
@@ -1322,9 +1579,9 @@ def main() -> None:
     app.processEvents()
 
     load_heavy_modules(splash)
-    win = MainWindow()
+    win = MainWindow(logger, log_queue, log_path)
     splash.set_progress(100, "Bereit!")
-    win.show()
+    win.showMaximized()   # Öffnet direkt maximiert im Vollbild!
     splash.close()
     sys.exit(app.exec())
 

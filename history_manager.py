@@ -1,10 +1,15 @@
+# SmartStretch — Undo/Redo History Manager (FITS Snapshots + Cleanup)
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
+import shutil
 from typing import List, Optional, Tuple
 import numpy as np
 
-from astro_core import AstroImage, downsample, read_fits, write_fits
+from astro_core import AstroImage, read_fits, resize_proxy, write_fits
+from logger_setup import get_logger
 
 
 @dataclass
@@ -59,7 +64,7 @@ class HistoryManager:
         sid = f"h_{self._counter:04d}"
 
         ho_p = hist_dir / f"{sid}_ho.fits"
-        write_fits(ho, ho_p, [f"Nebulastretch: {label}"])
+        write_fits(ho, ho_p, [f"SmartStretch: {label}"])
 
         so_p = None
         if so is not None:
@@ -102,5 +107,19 @@ class HistoryManager:
         lines = None
         if entry.lines_paths and all(p.exists() for p in entry.lines_paths):
             lines = tuple(read_fits(p).data[0] for p in entry.lines_paths)
-        prev_small = downsample(read_fits(self.entries[idx - 1].ho_path), proxy_side) if idx > 0 else None
-        return entry, ho, so, stars, lines, prev_small
+        prev_disp = resize_proxy(read_fits(self.entries[idx - 1].ho_path), proxy_side) if idx > 0 else None
+        return entry, ho, so, stars, lines, prev_disp
+
+
+def cleanup_work_dir(work_dir: Optional[Path]) -> bool:
+    """Löscht sicher den temporären SmartStretch_work-Ordner (Undo-Snapshots & CLI-Tempdaten)."""
+    if work_dir is None or work_dir.name != "SmartStretch_work" or not work_dir.exists():
+        return False
+    logger = get_logger()
+    try:
+        shutil.rmtree(work_dir)
+        logger.info("Arbeitsordner aufgeräumt: %s", work_dir)
+        return True
+    except OSError:
+        logger.exception("Arbeitsordner konnte nicht vollständig gelöscht werden: %s", work_dir)
+        return False

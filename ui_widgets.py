@@ -1,15 +1,16 @@
 from __future__ import annotations
-import traceback
 from typing import Callable, Optional, Tuple
 
 from PySide6.QtCore import Qt, QPoint, QPointF, QRectF, QThread, Signal
 from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient, QWheelEvent
 from PySide6.QtWidgets import (
-    QApplication, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog,
+    QApplication, QCheckBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog,
     QFormLayout, QGraphicsPixmapItem, QGraphicsRectItem, QGraphicsScene,
     QGraphicsView, QHBoxLayout, QLabel, QLineEdit, QProgressBar, QPushButton,
-    QSlider, QVBoxLayout, QWidget, QTextBrowser,
+    QSlider, QTextBrowser, QVBoxLayout, QWidget,
 )
+
+from logger_setup import get_logger
 
 APP_VERSION = "0.5"
 
@@ -71,12 +72,12 @@ QTabBar::tab:selected { background: #6c63ff; color: #ffffff; font-weight: bold; 
 
 STEP_INFO = [
     ("1. Dateien laden", "Draco-SHO-Datei, einzelnen Dualband-Stack (HO) oder zwei getrennte Stacks (SO + HO) öffnen."),
-    ("2. Zuschnitt & Ausrichtung", "Stacking-Ränder per Auto-Crop, Prozentwert oder freiem Rahmen entfernen und drehen."),
+    ("2. Zuschnitt & Ausrichtung", "Stacking-Ränder per Hybrid Auto-Crop, Prozentwert oder freiem Rahmen entfernen und drehen."),
     ("3. Hintergrundabzug", "Gradienten mit integriertem AutoGradientRemoval oder optional GraXpert entfernen."),
     ("4. Dekonvolution (BlurX)", "Lineare Schärfung für runde Sterne und feine Nebelstrukturen."),
     ("5. Rauschreduzierung (NoiseX)", "Lineare Entrauschung vor dem Entsternen und Strecken."),
     ("6. Sternentfernung (linear)", "StarXTerminator auf linearen Daten – sichert echte lineare Sterne für Schritt 9."),
-    ("7. Strecken (VeraLux HMS)", "HyperMetric Stretch v1.5.2 auf den sternlosen Daten mit Live-Vorschau."),
+    ("7. Strecken (HDR, Galerie & HMS)", "Optional Kern zähmen (HDR), 6er Stretch-Vergleich oder manuelles Feintuning mit VeraLux HMS."),
     ("8. Farbe, Paletten & Feinschliff", "Paletten-Tuner, stapelbarer Feinschliff, VeraLux Curves sowie BlurX & NoiseX."),
     ("9. Sterne einsetzen (StarComposer)", "VeraLux StarComposer v2.1.1 setzt die echten linearen Sterne zurück."),
     ("10. Export & Feinzuschnitt", "Letzter Bildausschnitt, finaler BlurX-Schliff und Export als TIFF, FITS, PNG oder JPEG."),
@@ -93,7 +94,7 @@ class NebulaSplash(QWidget):
         lay.setSpacing(6)
         lay.addSpacing(96)
 
-        title = QLabel("Nebulastretch")
+        title = QLabel("SmartStretch")
         title.setAlignment(Qt.AlignCenter)
         title.setStyleSheet("font-size: 22pt; font-weight: bold; color: #ffffff; background: transparent;")
         lay.addWidget(title)
@@ -110,7 +111,7 @@ class NebulaSplash(QWidget):
                                 "QProgressBar::chunk { background: #6c63ff; border-radius: 3px; }")
         lay.addWidget(self.pbar)
 
-        self.lbl_status = QLabel("Starte Nebulastretch…")
+        self.lbl_status = QLabel("Starte SmartStretch…")
         self.lbl_status.setStyleSheet("font-size: 9.5pt; color: #c4c8e0; background: transparent; padding-top: 4px;")
         lay.addWidget(self.lbl_status)
         lay.addStretch(1)
@@ -175,9 +176,10 @@ class TaskThread(QThread):
             res = self._fn(self.log_msg.emit, self.progress.emit, self.is_cancelled)
             self.succeeded.emit(res)
         except InterruptedError:
+            get_logger().warning("Aufgabe wurde vom Benutzer abgebrochen.")
             self.failed.emit("Abgebrochen.")
         except Exception as e:
-            traceback.print_exc()
+            get_logger().exception("Unerwarteter Fehler im Hintergrund-Task: %s", e)
             self.failed.emit(str(e))
 
 
@@ -228,11 +230,14 @@ class ImageViewer(QGraphicsView):
         self._scene = QGraphicsScene(self)
         self.setScene(self._scene)
         self._pix_item = QGraphicsPixmapItem()
+        # Scharfe, weiche Skalierung statt hartem Nearest-Neighbor-Pixeling!
+        self._pix_item.setTransformationMode(Qt.SmoothTransformation)
         self._scene.addItem(self._pix_item)
         self._crop_item = CropOverlayItem()
         self._crop_item.setVisible(False)
         self._scene.addItem(self._crop_item)
 
+        self.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
         self.setDragMode(QGraphicsView.ScrollHandDrag)
         self.setTransformationAnchor(QGraphicsView.AnchorUnderMouse)
         self.setBackgroundBrush(QColor(18, 19, 24))
@@ -395,16 +400,22 @@ class FloatSlider(QWidget):
 
 
 class SettingsDialog(QDialog):
-    def __init__(self, grax: str, rc: str, parent=None):
+    def __init__(self, grax: str, rc: str, auto_cleanup: bool = True, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Nebulastretch – Einstellungen")
-        self.resize(650, 180)
+        self.setWindowTitle("SmartStretch – Einstellungen")
+        self.resize(650, 210)
         lay = QVBoxLayout(self)
         form = QFormLayout()
         self.ed_rc = QLineEdit(rc)
         self.ed_grax = QLineEdit(grax)
         form.addRow("rc-astro.exe (BlurX/NoiseX/StarX):", self._row(self.ed_rc))
         form.addRow("GraXpert.exe (optional):", self._row(self.ed_grax))
+
+        self.chk_cleanup = QCheckBox("Arbeitsordner (SmartStretch_work) beim Beenden automatisch aufräumen")
+        self.chk_cleanup.setChecked(auto_cleanup)
+        self.chk_cleanup.setToolTip("Löscht temporäre 32-Bit-FITS-Snapshots (Undo-Verlauf) beim Schließen und spart mehrere GB Speicherplatz.")
+        form.addRow(self.chk_cleanup)
+
         lay.addLayout(form)
         btns = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         btns.accepted.connect(self.accept); btns.rejected.connect(self.reject)
@@ -420,11 +431,12 @@ class SettingsDialog(QDialog):
         p, _ = QFileDialog.getOpenFileName(self, "Programm wählen", ed.text(), "Programme (*.exe);;Alle (*.*)")
         if p:
             ed.setText(p)
-            
+
+
 class AboutDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Über Nebulastretch & Lizenzen")
+        self.setWindowTitle("Über SmartStretch & Lizenzen")
         self.resize(680, 580)
         lay = QVBoxLayout(self)
 
@@ -432,7 +444,7 @@ class AboutDialog(QDialog):
         browser.setOpenExternalLinks(True)
         browser.setStyleSheet("background-color: #191b24; border: 1px solid #323548; border-radius: 6px; padding: 10px;")
         browser.setHtml(f"""
-        <h2 style="color:#8f96ff; margin-bottom:2px;">Nebulastretch {APP_VERSION}</h2>
+        <h2 style="color:#8f96ff; margin-bottom:2px;">SmartStretch {APP_VERSION}</h2>
         <p style="color:#a6aac2; margin-top:0;">Linearer Schmalband- &amp; Dualband-Astro-Workflow für Windows (Python / PySide6)</p>
 
         <p><b>Lizenz:</b> Dieses Programm ist Freie Software unter der

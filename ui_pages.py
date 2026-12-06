@@ -155,11 +155,17 @@ def _page_3_gradient(win) -> QWidget:
 
     win.btn_show_bg = QPushButton("Hintergrundmodell anzeigen"); win.btn_show_bg.setCheckable(True); win.btn_show_bg.setEnabled(False)
     win.btn_show_bg.toggled.connect(win._toggle_bg_model); f1.addRow(win.btn_show_bg)
-    b_lin_bg = QPushButton("Hintergrund linear neutralisieren (Farbbalance)")
-    b_lin_bg.setObjectName("GoldBtn")
-    b_lin_bg.clicked.connect(win._run_linear_bg_neutralize)
-    f1.addRow(b_lin_bg)
     lay.addWidget(g1)
+
+    # Lineare Hintergrund-Neutralisierung vor dem Stretch
+    g_bn = QGroupBox("Lineare Farbbalance (empfohlen vor Stretch)"); g_bnl = QVBoxLayout(g_bn)
+    b_bn = QPushButton("Hintergrund linear neutralisieren"); b_bn.setObjectName("GoldBtn")
+    b_bn.clicked.connect(win._run_linear_bg_neutralize)
+    g_bnl.addWidget(b_bn)
+    lbl_bn = QLabel("Gleicht R, G und B auf denselben Himmels-Hintergrund an, bevor gestreckt wird.")
+    lbl_bn.setWordWrap(True); lbl_bn.setStyleSheet("color: #9ea3be; font-size: 9pt;")
+    g_bnl.addWidget(lbl_bn)
+    lay.addWidget(g_bn)
 
     g2 = QGroupBox("Alternative: GraXpert (extern)"); f2 = QFormLayout(g2)
     win.sl_grax_sm = FloatSlider(0.0, 1.0, 0.1, 2); f2.addRow("Smoothing:", win.sl_grax_sm)
@@ -172,16 +178,16 @@ def _page_3_gradient(win) -> QWidget:
 def _page_4_bxt(win) -> QWidget:
     w = QWidget(); lay = QVBoxLayout(w)
     g1 = QGroupBox("BlurXTerminator – Voreinstellungen"); g1l = QVBoxLayout(g1)
-    b_norm = QPushButton("Standard (Sterne 0.25 · Nebel 0.50 · Auto-PSF)"); b_norm.setObjectName("PrimaryBtn")
-    b_norm.clicked.connect(lambda: win._run_bxt(0.25, 0.0, 0.50, True, 2.0, "BlurX (Standard)", 3)); g1l.addWidget(b_norm)
+    b_norm = QPushButton("Standard (Sterne 0.50 · Nebel 0.50 · Auto-PSF)"); b_norm.setObjectName("PrimaryBtn")
+    b_norm.clicked.connect(lambda: win._run_bxt(0.50, 0.0, 0.50, True, 2.0, "BlurX (Standard)", 3)); g1l.addWidget(b_norm)
     row_p = QHBoxLayout()
-    b_l = QPushButton("Sanft"); b_l.clicked.connect(lambda: win._run_bxt(0.15, 0.0, 0.25, True, 2.0, "BlurX (Sanft)", 3))
-    b_s = QPushButton("Kräftig"); b_s.clicked.connect(lambda: win._run_bxt(0.50, 0.0, 0.75, True, 2.0, "BlurX (Kräftig)", 3))
+    b_l = QPushButton("Sanft (0.25 / 0.30)"); b_l.clicked.connect(lambda: win._run_bxt(0.25, 0.0, 0.30, True, 2.0, "BlurX (Sanft)", 3))
+    b_s = QPushButton("Kräftig (0.65 / 0.75)"); b_s.clicked.connect(lambda: win._run_bxt(0.65, 0.0, 0.75, True, 2.0, "BlurX (Kräftig)", 3))
     row_p.addWidget(b_l); row_p.addWidget(b_s); g1l.addLayout(row_p)
     lay.addWidget(g1)
 
     g2 = QGroupBox("Benutzerdefiniert"); f2 = QFormLayout(g2)
-    win.sl_bxt_st = FloatSlider(0.0, 0.70, 0.25, 2)
+    win.sl_bxt_st = FloatSlider(0.0, 0.70, 0.50, 2)
     win.sl_bxt_ha = FloatSlider(-0.50, 0.50, 0.00, 2)
     win.sl_bxt_ns = FloatSlider(0.0, 1.00, 0.50, 2)
     win.chk_bxt_auto = QCheckBox("Automatische PSF"); win.chk_bxt_auto.setChecked(True)
@@ -249,11 +255,53 @@ def _page_6_sxt(win) -> QWidget:
 
 def _page_7_stretch(win) -> QWidget:
     w = QWidget(); lay = QVBoxLayout(w)
-    b_gal = QPushButton("🎨 6er Stretch-Vergleich öffnen (mit Kernschutz)")
+
+    # HDR-Kernzähmung vor dem Strecken (für Orionnebel, Galaxien etc.)
+    g_hdr = QGroupBox("Kern zähmen (HDR vor dem Stretch)")
+    fh = QFormLayout(g_hdr)
+    win.chk_hdr_live = QCheckBox("Live-Vorschau Kern-Zähmung (vor Stretch)")
+    win.chk_hdr_live.setChecked(False)
+    win.chk_hdr_live.toggled.connect(lambda _: win._on_hdr_toggled())
+    fh.addRow(win.chk_hdr_live)
+
+    win.sl_hdr_str = FloatSlider(0.0, 100.0, win.hdr_params.strength, 0)
+    win.sl_hdr_str.valueChanged.connect(lambda v: win._set_hdr("strength", v))
+    fh.addRow("Kern-Zähmung (%):", win.sl_hdr_str)
+
+    win.sl_hdr_pct = FloatSlider(0.5, 25.0, win.hdr_params.core_pct, 1)
+    win.sl_hdr_pct.valueChanged.connect(lambda v: win._set_hdr("core_pct", v))
+    fh.addRow("Anteil des Kerns (%):", win.sl_hdr_pct)
+
+    win.sl_hdr_det = FloatSlider(0.0, 1.0, win.hdr_params.detail_preserve, 2)
+    win.sl_hdr_det.valueChanged.connect(lambda v: win._set_hdr("detail_preserve", v))
+    fh.addRow("Detail-Erhalt im Kern:", win.sl_hdr_det)
+
+    win.lbl_hdr_info = QLabel("Für helle Kerne (Orionnebel, Galaxien): holt Lichter vor dem Stretch herunter.")
+    win.lbl_hdr_info.setWordWrap(True)
+    win.lbl_hdr_info.setStyleSheet("color: #ffd978; font-size: 9pt;")
+    fh.addRow(win.lbl_hdr_info)
+
+    row_hdr = QHBoxLayout()
+    b_hdr_ap = QPushButton("✔ Kern zähmen anwenden"); b_hdr_ap.setObjectName("GreenBtn")
+    b_hdr_ap.clicked.connect(win._apply_hdr_core)
+    b_hdr_def = QPushButton("↺ Standard"); b_hdr_def.clicked.connect(win._reset_hdr)
+    row_hdr.addWidget(b_hdr_ap, 1); row_hdr.addWidget(b_hdr_def)
+    fh.addRow(row_hdr)
+    lay.addWidget(g_hdr)
+
+    # 6er Stretch-Vergleich (mit Kernschutz!)
+    g_gal = QGroupBox("Visuelle 6er Stretch-Auswahl (empfohlen)"); g_gall = QVBoxLayout(g_gal)
+    b_gal = QPushButton("⊞ 6er Stretch-Vergleich öffnen (mit Kernschutz)")
     b_gal.setObjectName("GoldBtn")
     b_gal.clicked.connect(win._open_stretch_gallery)
-    lay.addWidget(b_gal)
-    g1 = QGroupBox("VeraLux HyperMetric Stretch v1.5.2"); f = QFormLayout(g1)
+    g_gall.addWidget(b_gal)
+    lbl_g = QLabel("Zeigt 6 Stretch-Varianten nebeneinander im rechten Fenster. Ein Klick wendet den gewünschten Stretch an – helle Nebelkerne bleiben vor dem Ausbrennen geschützt.")
+    lbl_g.setWordWrap(True); lbl_g.setStyleSheet("color: #9ea3be; font-size: 9pt;")
+    g_gall.addWidget(lbl_g)
+    lay.addWidget(g_gal)
+
+    # Manuelles Feintuning mit VeraLux HMS v1.5.2
+    g1 = QGroupBox("Manuell: VeraLux HyperMetric Stretch v1.5.2"); f = QFormLayout(g1)
     win.chk_hms_live = QCheckBox("Live-Vorschau aktiv (Leertaste = Vorher)"); win.chk_hms_live.setChecked(True)
     win.chk_hms_live.toggled.connect(lambda _: win._live_timer.start()); f.addRow(win.chk_hms_live)
 
@@ -268,7 +316,7 @@ def _page_7_stretch(win) -> QWidget:
     win.chk_hms_ad = QCheckBox("Adaptive Anchor (empfohlen)"); win.chk_hms_ad.setChecked(True)
     win.chk_hms_ad.toggled.connect(lambda v: win._set_hms("adaptive_anchor", v)); f.addRow(win.chk_hms_ad)
 
-    b_solve = QPushButton("⚡ Optimalen Log D berechnen"); b_solve.setObjectName("GoldBtn"); b_solve.clicked.connect(win._hms_auto_calc)
+    b_solve = QPushButton("⚡ Optimalen Log D berechnen"); b_solve.clicked.connect(win._hms_auto_calc)
     f.addRow(b_solve)
 
     win.sl_hms_d = FloatSlider(0.0, 7.0, win.hms_params.log_d, 2); win.sl_hms_d.valueChanged.connect(lambda v: win._set_hms("log_d", v))
@@ -292,7 +340,7 @@ def _page_7_stretch(win) -> QWidget:
     win.hms_sci_box.setVisible(False); f.addRow(win.hms_sci_box)
 
     row_hb = QHBoxLayout()
-    b_apply = QPushButton("✔ Stretch anwenden"); b_apply.setObjectName("GreenBtn"); b_apply.clicked.connect(win._apply_hms_full)
+    b_apply = QPushButton("✔ HMS Stretch anwenden"); b_apply.setObjectName("GreenBtn"); b_apply.clicked.connect(win._apply_hms_full)
     b_def = QPushButton("↺ Standard"); b_def.clicked.connect(win._reset_hms)
     row_hb.addWidget(b_apply, 1); row_hb.addWidget(b_def); f.addRow(row_hb)
     lay.addWidget(g1); lay.addStretch(1)
@@ -311,10 +359,11 @@ def _page_8_polish(win) -> QWidget:
     fp.addRow("Palette:", win.cb_nbn_pal)
 
     row_qp = QHBoxLayout()
-    b_q1.clicked.connect(lambda: win._quick_nbn("HOO (Ha / OIII)", scnr=0.0, oiii=1.40, blend=0.60, shadow=0.85, hl=1.15))
-    b_q1.clicked.connect(lambda: win._quick_nbn("OSC-Dualband → Hubble (Gold/Blau)", scnr=0.75, oiii=1.35, blend=0.55))
-    b_q2 = QPushButton("SHO → Hubble")
-    b_q2.clicked.connect(lambda: win._quick_nbn("SHO (Hubble-Palette)", scnr=0.85, oiii=1.30, sii=1.20))
+    b_q1 = QPushButton("Dualband → Hubble (Weich)"); b_q1.setObjectName("GoldBtn")
+    # Bewährte weiche HOO/Mode1-Basis ohne SCNR → samtiger Blau→Kupfer-Übergang!
+    b_q1.clicked.connect(lambda: win._quick_nbn("HOO (Ha / OIII)", scnr=0.0, oiii=1.40, sii=1.00, blend=0.60, shadow=0.85, hl=1.15))
+    b_q2 = QPushButton("Draco SHO → Hubble")
+    b_q2.clicked.connect(lambda: win._quick_nbn("SHO (Hubble-Palette)", scnr=0.80, oiii=1.30, sii=1.20, blend=0.60, shadow=0.50, hl=1.10))
     row_qp.addWidget(b_q1); row_qp.addWidget(b_q2); fp.addRow(row_qp)
 
     win.cb_nbn_mode = QComboBox(); win.cb_nbn_mode.addItems(NBN_MODES); win.cb_nbn_mode.currentTextChanged.connect(lambda v: win._set_nbn("blend_mode", v))
@@ -334,7 +383,7 @@ def _page_8_polish(win) -> QWidget:
     row_nb.addWidget(b_ap_nbn, 1); row_nb.addWidget(b_nb_def); fp.addRow(row_nb)
     win.polish_tabs.addTab(t_pal, "Paletten")
 
-    # Tab 2: Feinschliff (&& für echtes &, Standard-Stärke 0.20, plus Grünrauschen/SCNR!)
+    # Tab 2: Feinschliff
     t_pol = QWidget(); lp = QVBoxLayout(t_pol)
     gp1 = QGroupBox("Hintergrund && Balance"); gp1l = QVBoxLayout(gp1)
     r_bal = QHBoxLayout()

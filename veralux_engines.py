@@ -1,4 +1,4 @@
-# Nebulastretch — Processing Engines (VeraLux HMS, Curves, StarComposer + NBN & Polish)
+# SmartStretch — Processing Engines (VeraLux HMS Gallery, HDR Core, Curves, StarComposer + NBN & Polish)
 # Derived from VeraLux scripts (Copyright 2025 Riccardo Paterniti) & Nebulist (GPL-3.0-or-later)
 # SPDX-License-Identifier: GPL-3.0-or-later
 
@@ -12,48 +12,7 @@ from scipy.interpolate import Akima1DInterpolator
 from scipy.special import expit
 from astropy.io import fits
 
-from astro_core import AstroImage, CropRect, StretchParams, apply_stretch, channel_stats, mtf, rgb_to_lab, lab_to_rgb
-
-STRETCH_PRESETS = [
-    ("soft", "Sanft (MTF 0.14)"),
-    ("balanced", "Ausgewogen (MTF 0.20)"),
-    ("deep_core", "Tief + Kernschutz"),
-    ("strong", "Kräftig (MTF 0.27)"),
-    ("hms_soft", "VeraLux HMS Weich (Bg 0.15)"),
-    ("hms_contrast", "VeraLux HMS Tief (Bg 0.20)"),
-]
-
-def linear_neutralize(img: AstroImage) -> AstroImage:
-    if img.channels < 3:
-        return img
-    meds = [s[0] for s in channel_stats(img)]
-    ref = min(meds)
-    out = img.data.copy()
-    for c in range(3):
-        out[c] = np.clip(out[c] - (meds[c] - ref), 0.0, 1.0)
-    return AstroImage(data=out, header=img.header)
-
-def apply_stretch_preset(img: AstroImage, key: str, profile: str = DEFAULT_PROFILE) -> AstroImage:
-    if key == "soft":
-        return apply_stretch(img, StretchParams(target_background=0.14))[0]
-    if key == "balanced":
-        return apply_stretch(img, StretchParams(target_background=0.20))[0]
-    if key == "strong":
-        return apply_stretch(img, StretchParams(target_background=0.27))[0]
-    if key == "deep_core":
-        p = HMSParams(mode="ready_to_use", profile=profile, target_bg=0.20, protect_b=8.0)
-        p.log_d = hms_auto_solve(img, p)
-        x = hms_stretch(img, p).data.copy()
-        over = x > 0.55
-        if np.any(over):
-            t = (x[over] - 0.55) / 0.45
-            x[over] = 0.55 + 0.28 * (t / (0.65 + 0.35 * t))
-        return AstroImage(data=np.clip(x, 0.0, 1.0).astype(np.float32), header=img.header)
-    bg = 0.15 if key == "hms_soft" else 0.20
-    pb = 8.0 if key == "hms_soft" else 6.0
-    p = HMSParams(mode="ready_to_use", profile=profile, target_bg=bg, protect_b=pb)
-    p.log_d = hms_auto_solve(img, p)
-    return hms_stretch(img, p)
+from astro_core import AstroImage, CropRect, channel_stats, mtf, rgb_to_lab, lab_to_rgb
 
 
 SENSOR_PROFILES: Dict[str, Tuple[float, float, float]] = {
@@ -119,19 +78,122 @@ def crop_by_aspect(width: int, height: int, ratio_w: float, ratio_h: float) -> C
 
 
 # =============================================================================
-# 1. VERALUX HYPERMETRIC STRETCH (HMS v1.5.2)
+# 0. KERN ZÄHMEN (LINEARES HDR VOR DEM STRETCH)
+# =============================================================================
+
+@dataclass
+class TameCoreParams:
+    strength: float = 80.0          # 0 .. 100 % (wie stark der Kern gezähmt wird)
+    core_pct: float = 5.0           # 0.5 .. 25.0 % (Anteil des Kerns am Bild)
+    detail_preserve: float = 0.75   # 0.0 .. 1.0 (Erhalt feiner Details im Kern)
+
+
+def _core_hdr_stats(L: np.ndarray, core_pct: float, strength: float) -> Tuple[float, float, float, float]:
+    """Berechnet (bg, s0, r_orig, r_target) für die HDR-Kernkompression (mit Rauschboden-Schutz)."""
+    stride = max(1, L.size // 400_000)
+    sample = L.ravel()[::stride]
+    bg = float(np.percentile(sample, 15.0))
+    med_l = float(np.median(sample))
+    mad_sigma = 1.4826 * float(np.median(np.abs(sample - med_l)))
+    noise_floor = max(1e-6, 2.5 * mad_sigma)
+
+    s_sample = np.maximum(sample - bg, 0.0)
+    if float(np.max(s_sample)) <= noise_floor:
+        return bg, 0.0, 1.0, 1.0
+
+    pct = max(0.5, min(30.0, float(core_pct)))
+    s0 = max(noise_floor, float(np.percentile(s_sample, 100.0 - pct)))
+    s_max = max(s0, float(np.percentile(s_sample, 99.98)))
+    r_orig = s_max / s0
+    if r_orig <= 1.02 or strength <= 0.5:
+        return bg, s0, r_orig, r_orig
+
+    u = max(0.0, min(1.0, float(strength) / 100.0))
+    r_target = max(1.02, min(r_orig, r_orig ** ((1.0 - u) ** 1.38)))
+    return bg, s0, r_orig, r_target
+
+
+def analyze_core_hdr(img: AstroImage, p: TameCoreParams) -> Tuple[float, float, bool]:
+    """Liefert (r_orig, r_target, has_core) für die Live-Infoanzeige."""
+    if img.channels >= 3:
+        L = 0.2126 * img.data[0] + 0.7152 * img.data[1] + 0.0722 * img.data[2]
+    else:
+        L = img.data[0]
+    _, s0, r_orig, r_target = _core_hdr_stats(L, p.core_pct, p.strength)
+    return r_orig, r_target, (s0 > 0.0 and r_orig > 1.05)
+
+
+def _solve_log_alpha(t_max: float, t_target: float) -> float:
+    """Löst ln(1 + alpha * t_max) / alpha = t_target nach alpha > 0."""
+    if t_target >= t_max * 0.999 or t_max <= 1e-6:
+        return 0.0
+    lo, hi = 1e-6, 1e4
+    while math.log1p(hi * t_max) / hi > t_target and hi < 1e10:
+        hi *= 10.0
+    for _ in range(42):
+        mid = 0.5 * (lo + hi)
+        if math.log1p(mid * t_max) / mid > t_target:
+            lo = mid
+        else:
+            hi = mid
+    return 0.5 * (lo + hi)
+
+
+def tame_core_hdr(img: AstroImage, p: TameCoreParams) -> AstroImage:
+    """Zähmt überstrahlte Nebel- und Galaxienkerne unter Erhalt von Farbe & Feinstruktur."""
+    if p.strength <= 0.5:
+        return img
+    arr = np.nan_to_num(img.data.astype(np.float32, copy=True), nan=0.0, posinf=1.0, neginf=0.0)
+    is_rgb = arr.shape[0] >= 3
+    L = (0.2126 * arr[0] + 0.7152 * arr[1] + 0.0722 * arr[2]) if is_rgb else arr[0]
+
+    bg, s0, r_orig, r_target = _core_hdr_stats(L, p.core_pct, p.strength)
+    if s0 <= 0.0 or r_orig <= 1.03 or r_target >= r_orig * 0.999:
+        return img
+
+    alpha = _solve_log_alpha(r_orig - 1.0, r_target - 1.0)
+    if alpha <= 1e-7:
+        return img
+
+    S = np.maximum(L - bg, 0.0).astype(np.float32)
+    sigma = max(6.0, min(img.height, img.width) * 0.024)
+    S_base = cv2.GaussianBlur(S, (0, 0), sigma)
+
+    t = np.maximum(0.0, (S_base - s0) / s0)
+    S_comp = np.where(S_base > s0, s0 * (1.0 + np.log1p(alpha * t) / alpha), S_base).astype(np.float32)
+
+    # Nahtloser Übergang ab Kernschwelle + multiplikativer Detail-Erhalt im Kern
+    core_blend = np.clip((S_base - s0) / max(1e-6, 0.35 * s0), 0.0, 1.0)
+    detail_exp = max(0.0, min(1.0, float(p.detail_preserve)))
+    ratio = np.clip((S + 1e-5) / (S_base + 1e-5), 0.15, 4.0)
+    S_detail = S_comp * np.power(ratio, detail_exp)
+    S_new = S * (1.0 - core_blend) + S_detail * core_blend
+
+    gain = np.where(S > 1e-7, S_new / np.maximum(S, 1e-7), 1.0).astype(np.float32)
+    stride = max(1, L.size // 300_000)
+    out = np.empty_like(arr)
+    for c in range(arr.shape[0]):
+        bg_c = float(np.percentile(arr[c].ravel()[::stride], 15.0))
+        scaled = bg_c + (arr[c] - bg_c) * gain
+        out[c] = np.where(core_blend > 0.0, np.clip(scaled, 0.0, 1.0), arr[c])
+
+    return AstroImage(data=np.ascontiguousarray(out, dtype=np.float32), header=img.header)
+
+
+# =============================================================================
+# 1. VERALUX HYPERMETRIC STRETCH (HMS v1.5.2) + 6er VERALUX-GALERIE
 # =============================================================================
 
 @dataclass
 class HMSParams:
     mode: str = "ready_to_use"
     profile: str = DEFAULT_PROFILE
-    target_bg: float = 0.20
+    target_bg: float = 0.14
     adaptive_anchor: bool = True
     log_d: float = 2.0
-    protect_b: float = 6.0
+    protect_b: float = 8.0
     convergence_power: float = 3.5
-    color_strategy: int = 0
+    color_strategy: int = 20
     linear_expansion: float = 0.0
     color_grip: float = 1.0
     shadow_convergence: float = 0.0
@@ -255,7 +317,8 @@ def _hms_linear_expansion(L: np.ndarray, factor: float) -> np.ndarray:
     return L * (1.0 - factor) + np.clip((L - low) / (high - low), 0.0, 1.0) * factor
 
 
-def hms_stretch(img: AstroImage, p: HMSParams) -> AstroImage:
+def hms_stretch(img: AstroImage, p: HMSParams, ceil_target: float = 0.88) -> AstroImage:
+    """VeraLux HyperMetric Stretch v1.5.2 (sternlos-sicherer Kernschutz)."""
     weights = SENSOR_PROFILES.get(p.profile, SENSOR_PROFILES[DEFAULT_PROFILE])
     rw, gw, bw = weights
     arr = np.nan_to_num(img.data.astype(np.float32, copy=True), nan=0.0, posinf=1.0, neginf=0.0)
@@ -290,114 +353,71 @@ def hms_stretch(img: AstroImage, p: HMSParams) -> AstroImage:
         L_raw = (rw * final[0] + gw * final[1] + bw * final[2]) if is_rgb else final[0]
         med_L, std_L, min_L = float(np.median(L_raw)), float(np.std(L_raw)), float(np.min(L_raw))
         global_floor = max(min_L, med_L - 2.7 * std_L)
-        abs_max = float(np.max(L_raw))
-        valid_max = True
-        if abs_max > 0.001:
-            ym, xm = np.unravel_index(int(np.argmax(L_raw)), L_raw.shape)
-            win = L_raw[max(0, ym - 1): min(L_raw.shape[0], ym + 2), max(0, xm - 1): min(L_raw.shape[1], xm + 2)]
-            nb = win[win < abs_max]
-            if nb.size > 0 and float(np.max(nb)) < abs_max * 0.20:
-                valid_max = False
         stride = max(1, L_raw.size // 500_000)
-        soft_ceil = max(float(np.percentile(final[c].ravel()[::stride], 99.0)) for c in range(3)) if is_rgb else float(np.percentile(L_raw.ravel()[::stride], 99.0))
+        soft_ceil = max(float(np.percentile(final[c].ravel()[::stride], 99.9)) for c in range(3)) if is_rgb else float(np.percentile(L_raw.ravel()[::stride], 99.9))
         soft_ceil = max(soft_ceil, global_floor + 1e-6)
-        abs_max = max(abs_max, soft_ceil + 1e-6)
-        sc = (0.98 - 0.001) / (soft_ceil - global_floor + 1e-9)
-        if valid_max:
-            sc = min(sc, (1.0 - 0.001) / (abs_max - global_floor + 1e-9))
-        final = np.clip((final - global_floor) * sc + 0.001, 0.0, 1.0)
+        sc = (float(ceil_target) - 0.005) / (soft_ceil - global_floor + 1e-9)
+        final = np.clip((final - global_floor) * sc + 0.005, 0.0, 1.0)
         L = (rw * final[0] + gw * final[1] + bw * final[2]) if is_rgb else final[0]
         cur_bg = float(np.median(L))
         if 0.0 < cur_bg < 1.0 and abs(cur_bg - p.target_bg) > 1e-3:
             m = (cur_bg * (p.target_bg - 1.0)) / (cur_bg * (2.0 * p.target_bg - 1.0) - p.target_bg)
             final = mtf(m, final)
-        mask = final > 0.98
-        if np.any(mask):
-            t = np.clip((final[mask] - 0.98) / 0.02, 0.0, 1.0)
-            final[mask] = 0.98 + 0.02 * (1.0 - np.power(1.0 - t, 2.0))
         final = np.clip(final, 0.0, 1.0).astype(np.float32)
 
     return AstroImage(data=np.ascontiguousarray(final, dtype=np.float32), header=img.header)
 
 
-# =============================================================================
-# 1b. LINEARE HINTERGRUND-NEUTRALISIERUNG & 6ER STRETCH-PRESETS (MIT KERNSCHUTZ)
-# =============================================================================
-
-def linear_background_neutralize(img: AstroImage) -> AstroImage:
-    """Gleicht R, G und B auf linearen Daten verlustfrei auf das gemeinsame Hintergrund-Niveau an."""
-    if img.channels < 3:
-        return img
-    st = channel_stats(img)
-    meds = [s[0] for s in st]
-    # Auf das höchste Kanal-Niveau heben → kein Abschneiden dunkler Pixel im linearen Zustand!
-    target = max(meds)
-    out = img.data.copy()
-    for c in range(3):
-        out[c] = np.clip(out[c] + (target - meds[c]), 0.0, 1.0)
-    return AstroImage(data=out.astype(np.float32), header=img.header)
-
-
-STRETCH_PRESETS = [
-    ("soft", "Sanft (viel Kernschutz)", "Ruhiger Hintergrund, sehr viel Reserve in hellen Nebelkernen.", False),
-    ("balanced", "Ausgewogen", "Natürlicher Kontrast mit weicher Lichter-Kompression.", False),
-    ("deep_core", "Tief (Kernschutz)", "Zieht schwache Ausläufer stark hoch, schützt den Kern vor Ausbrennen.", True),
-    ("deep_color", "Tief (Farb-Erhalt)", "Farbtreuer Hyperbolic-Stretch mit weichem Lichter-Knie.", False),
-    ("hms_soft", "VeraLux HMS (Weich)", "HyperMetric Stretch mit sanfter Lichter-Obergrenze.", False),
-    ("hms_punch", "VeraLux HMS (Kräftig)", "HyperMetric Stretch Ready-to-Use mit hohem Kontrast.", False),
+# 6 klar abgestufte VeraLux-HMS-Presets mit Vektor-Farberhalt für stretch_gallery.py
+STRETCH_PRESETS: List[Tuple[str, str, str, bool]] = [
+    ("hms_gentle", "HMS Sanft (Dunkel)", "Dunkler Himmel (0.09), weicher Kern (b=11), max. Reserven", False),
+    ("hms_balanced", "HMS Ausgewogen", "Goldene Mitte (Bg 0.14, b=8) – perfekte Basis für Schritt 8", True),
+    ("hms_deep_core", "HMS Tief + Kernschutz", "Helle Ausläufer (Bg 0.19), starker Lichter-Schutz (b=13)", False),
+    ("hms_contrast", "HMS Kontrast", "Rauschgedämpfter Himmel (Shadow Conv), satte Filamente", False),
+    ("hms_deep", "HMS Sehr tief", "Maximale Sichtbarkeit schwächster Nebel-Ausläufer (Bg 0.25)", False),
+    ("hms_scientific", "HMS Scientific (Pur)", "Unverfälschter mathematischer VeraLux-Stretch (Exp 0.85)", False),
 ]
 
 
-def _soft_highlight_compress(y: np.ndarray, knee: float = 0.55, ceil: float = 0.86) -> np.ndarray:
-    """Glatte C1-Lichter-Kompression: Steigung 1 am Knie (kein Knick), komprimiert [knee..1] → [knee..ceil]."""
-    over = y > knee
-    if not np.any(over):
-        return y
-    span_in = max(1e-6, 1.0 - knee)
-    span_out = max(1e-6, ceil - knee)
-    t = (y - knee) / span_in
-    a = max(0.0, (span_in / span_out) - 1.0)
-    f = (t * (1.0 + a)) / (1.0 + a * t)
-    return np.where(over, knee + span_out * f, y).astype(np.float32)
-
-
-def _mtf_protected_stretch(img: AstroImage, target_bg: float, clip_sigma: float,
-                           linked: bool, knee: float, ceil: float) -> AstroImage:
-    from astro_core import StretchParams, apply_stretch
-    sp = StretchParams(target_background=target_bg, shadows_clipping=clip_sigma, linked=linked, highlights=1.0)
-    stretched, _ = apply_stretch(img, sp)
-    out = _soft_highlight_compress(stretched.data, knee=knee, ceil=ceil)
-    return AstroImage(data=np.clip(out, 0.0, 1.0).astype(np.float32), header=img.header)
-
-
-def apply_stretch_preset(img: AstroImage, preset_id: str, linked: bool = True) -> AstroImage:
-    """Wendet eines der 6 Galerie-Stretch-Presets an."""
+def apply_stretch_preset(img: AstroImage, preset_key: str, linked: bool = True,
+                         profile: str = DEFAULT_PROFILE) -> AstroImage:
+    """Wendet eines der 6 deutlich abgestuften VeraLux-HMS-Presets an."""
     src = img if linked else linear_background_neutralize(img)
-    if preset_id == "soft":
-        return _mtf_protected_stretch(src, target_bg=0.13, clip_sigma=-2.8, linked=linked, knee=0.52, ceil=0.80)
-    if preset_id == "balanced":
-        return _mtf_protected_stretch(src, target_bg=0.17, clip_sigma=-2.7, linked=linked, knee=0.55, ceil=0.84)
-    if preset_id == "deep_core":
-        return _mtf_protected_stretch(src, target_bg=0.22, clip_sigma=-2.5, linked=linked, knee=0.54, ceil=0.83)
-    if preset_id == "deep_color":
-        p = HMSParams(mode="scientific", target_bg=0.20, protect_b=8.0, convergence_power=4.0,
-                      color_grip=0.85, shadow_convergence=0.6, linear_expansion=0.85)
+
+    if preset_key == "hms_gentle":
+        p = HMSParams(mode="ready_to_use", profile=profile, target_bg=0.09, adaptive_anchor=True, protect_b=11.0, color_strategy=35)
         p.log_d = hms_auto_solve(src, p)
-        out = hms_stretch(src, p)
-        return AstroImage(data=_soft_highlight_compress(out.data, knee=0.58, ceil=0.85), header=img.header)
-    if preset_id == "hms_soft":
-        p = HMSParams(mode="ready_to_use", target_bg=0.18, protect_b=8.0, convergence_power=3.5, color_strategy=20)
+        return hms_stretch(src, p, ceil_target=0.78)
+
+    if preset_key == "hms_balanced":
+        p = HMSParams(mode="ready_to_use", profile=profile, target_bg=0.14, adaptive_anchor=True, protect_b=8.0, color_strategy=20)
         p.log_d = hms_auto_solve(src, p)
-        out = hms_stretch(src, p)
-        return AstroImage(data=_soft_highlight_compress(out.data, knee=0.60, ceil=0.86), header=img.header)
-    # hms_punch
-    p = HMSParams(mode="ready_to_use", target_bg=0.22, protect_b=5.5, convergence_power=3.5, color_strategy=0)
+        return hms_stretch(src, p, ceil_target=0.86)
+
+    if preset_key == "hms_deep_core":
+        p = HMSParams(mode="ready_to_use", profile=profile, target_bg=0.19, adaptive_anchor=True, protect_b=13.0, color_strategy=45)
+        p.log_d = hms_auto_solve(src, p)
+        return hms_stretch(src, p, ceil_target=0.86)
+
+    if preset_key == "hms_contrast":
+        p = HMSParams(mode="ready_to_use", profile=profile, target_bg=0.11, adaptive_anchor=True, protect_b=4.5, color_strategy=-35)
+        p.log_d = hms_auto_solve(src, p)
+        return hms_stretch(src, p, ceil_target=0.92)
+
+    if preset_key == "hms_deep":
+        p = HMSParams(mode="ready_to_use", profile=profile, target_bg=0.25, adaptive_anchor=True, protect_b=9.0, color_strategy=20)
+        p.log_d = hms_auto_solve(src, p)
+        return hms_stretch(src, p, ceil_target=0.92)
+
+    # hms_scientific
+    p = HMSParams(mode="scientific", profile=profile, target_bg=0.18, adaptive_anchor=True,
+                  protect_b=7.0, linear_expansion=0.85, color_grip=0.90, shadow_convergence=0.0)
     p.log_d = hms_auto_solve(src, p)
     return hms_stretch(src, p)
 
 
 # =============================================================================
-# 2. NARROWBAND NORMALIZATION (Paletten-Tuner mit weichem Lichter-Schutz)
+# 2. NARROWBAND NORMALIZATION (begrenzter Mittelton-Boost – kein Kern-Clipping!)
 # =============================================================================
 
 NBN_PALETTES = [
@@ -419,66 +439,80 @@ class NBNParams:
     palette: str = "HOO (Ha / OIII)"
     blend_mode: str = "Mode1 (Linear)"
     blend_amount: float = 0.60
-    oiii_boost: float = 1.00
+    oiii_boost: float = 1.40
     sii_boost: float = 1.00
     scnr: float = 0.00
-    shadow_point: float = 0.00
-    highlight_reduction: float = 1.00
+    shadow_point: float = 0.85
+    highlight_reduction: float = 1.15
     brightness: float = 1.00
     lightness: str = "Off"
 
 
 def extract_sho_lines(ho: AstroImage, so: Optional[AstroImage],
                       green_w: float = 0.7, blue_w: float = 0.3, o1_w: float = 0.8) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Extrahiert (S, H, O)-Ebenen aus RGB-Dualband oder Mono-FITS (ohne IndexError)."""
     H = ho.data[0].astype(np.float32, copy=False)
-    O2 = (ho.data[2] * blue_w + ho.data[1] * green_w).astype(np.float32)
+    if ho.channels >= 3:
+        O2 = (ho.data[2] * blue_w + ho.data[1] * green_w).astype(np.float32)
+    else:
+        O2 = H.copy()
     if so is not None and so.width == ho.width and so.height == ho.height:
         S = so.data[0].astype(np.float32, copy=False)
-        O1 = (so.data[2] * blue_w + so.data[1] * green_w).astype(np.float32)
+        if so.channels >= 3:
+            O1 = (so.data[2] * blue_w + so.data[1] * green_w).astype(np.float32)
+        else:
+            O1 = S.copy()
         O = (O1 * o1_w + O2 * (1.0 - o1_w)).astype(np.float32)
         return S, H, O
     return H, H, O2
 
 
-def _line_stats(plane: np.ndarray) -> Tuple[float, float, float]:
-    s = plane.ravel()[::max(1, plane.size // 400_000)]
-    med = float(np.median(s))
-    peak = float(np.percentile(s, 99.5))
-    sigma = 1.4826 * float(np.median(np.abs(s - med)))
-    return med, max(1e-6, peak - med), sigma
+def _bounded_boost(x: np.ndarray, boost: float) -> np.ndarray:
+    b = max(0.10, float(boost))
+    if abs(b - 1.0) < 1e-3:
+        return x
+    return np.clip((b * x) / ((b - 1.0) * x + 1.0), 0.0, 1.0).astype(np.float32)
 
 
-def _fit_line(plane: np.ndarray, st: Tuple[float, float, float], ref: Tuple[float, float, float],
-              boost: float, black: float) -> np.ndarray:
-    g = (ref[1] / st[1]) * max(0.05, min(10.0, boost))
-    scale = 1.0 / max(1e-6, 1.0 - black)
-    return np.clip(((plane - st[0]) * g + ref[0] - black) * scale, 0.0, 6.0).astype(np.float32)
+def _align_to_ref(plane: np.ndarray, ref_bg: float, ref_hi: float) -> np.ndarray:
+    s = plane.ravel()[::max(1, plane.size // 300_000)]
+    bg = float(np.percentile(s, 15))
+    hi = float(np.percentile(s, 99.6))
+    gain = max(0.3, min(3.5, (ref_hi - ref_bg) / max(1e-5, hi - bg)))
+    return np.clip((plane - bg) * gain + ref_bg, 0.0, 1.0).astype(np.float32)
 
 
 def apply_nbn(S_raw: np.ndarray, H_raw: np.ndarray, O_raw: np.ndarray,
               original: Optional[AstroImage], p: NBNParams) -> AstroImage:
-    h_st, s_st, o_st = _line_stats(H_raw), _line_stats(S_raw), _line_stats(O_raw)
-    black = max(0.0, min(1.0, p.shadow_point)) * max(0.0, h_st[0] - 2.8 * h_st[2])
-    H = _fit_line(H_raw, h_st, h_st, 1.0, black)
-    S = _fit_line(S_raw, s_st, h_st, p.sii_boost, black)
-    O = _fit_line(O_raw, o_st, h_st, p.oiii_boost, black)
+    hs = H_raw.ravel()[::max(1, H_raw.size // 300_000)]
+    h_bg = float(np.percentile(hs, 15))
+    h_hi = float(np.percentile(hs, 99.6))
+
+    H = np.clip(H_raw.astype(np.float32, copy=False), 0.0, 1.0)
+    S = _align_to_ref(S_raw, h_bg, h_hi)
+    O = _align_to_ref(O_raw, h_bg, h_hi)
+
+    sp = max(0.0, min(1.0, float(p.shadow_point)))
+    black = sp * max(0.0, min(h_bg * 0.72, 0.18))
+    if black > 1e-5:
+        inv = 1.0 / (1.0 - black)
+        H = np.clip((H - black) * inv, 0.0, 1.0)
+        S = np.clip((S - black) * inv, 0.0, 1.0)
+        O = np.clip((O - black) * inv, 0.0, 1.0)
+
+    S = _bounded_boost(S, p.sii_boost)
+    O = _bounded_boost(O, p.oiii_boost)
 
     pal = p.palette
     uses_synth = False
-    if pal.startswith("HOO"):
+    if pal.startswith("HOO") or pal.startswith("OSC-Dualband"):
         r, g, b = H, O, O
         uses_synth = True
-    elif pal.startswith("OSC-Dualband"):
-        # Saubere einmalige Mischung (kein Doppel-Mischen mehr!)
-        r = H
-        g = np.clip(0.68 * H + 0.32 * O, 0.0, 6.0)
-        b = O
     elif pal.startswith("SHO"):
         r, g, b = S, H, O
     elif pal.startswith("Foraxx"):
-        Oc, Hc = np.clip(O, 0.0, 1.0), np.clip(H, 0.0, 1.0)
-        t = np.power(np.maximum(Oc, 1e-6), 1.0 - Oc)
-        ho = Hc * Oc
+        t = np.power(np.maximum(O, 1e-6), 1.0 - O)
+        ho = H * O
         u = np.power(np.maximum(ho, 1e-6), 1.0 - ho)
         r, g, b = t * S + (1.0 - t) * H, u * H + (1.0 - u) * O, O
     elif pal.startswith("Realistic"):
@@ -495,7 +529,7 @@ def apply_nbn(S_raw: np.ndarray, H_raw: np.ndarray, O_raw: np.ndarray,
         elif p.blend_mode.startswith("Mode2"):
             blended = np.maximum(g, other)
         elif p.blend_mode.startswith("Mode3"):
-            blended = 1.0 - (1.0 - np.clip(g, 0.0, 1.0)) * (1.0 - np.clip(other, 0.0, 1.0))
+            blended = 1.0 - (1.0 - g) * (1.0 - other)
         else:
             blended = np.sqrt(np.maximum(0.0, g * other))
         g = g + (blended - g) * float(p.blend_amount)
@@ -504,45 +538,38 @@ def apply_nbn(S_raw: np.ndarray, H_raw: np.ndarray, O_raw: np.ndarray,
         m_g = np.minimum(g, 0.5 * (r + b))
         g = g + (m_g - g) * float(np.clip(p.scnr, 0.0, 1.0))
 
-    # Sanftes Lichter-Roll-Off bereits ab 0.72 → verhindert grelles Ausbrennen des OIII-Kerns!
-    def roll(v: np.ndarray) -> np.ndarray:
-        over = v > 0.72
-        if not np.any(over):
-            return np.clip(v, 0.0, 1.0)
-        x = (v - 0.72) / 0.28
-        return np.where(over, 0.72 + 0.28 * x / (1.0 + x), np.clip(v, 0.0, 1.0))
-
-    r, g, b = roll(r), roll(g), roll(b)
+    r, g, b = np.clip(r, 0.0, 1.0), np.clip(g, 0.0, 1.0), np.clip(b, 0.0, 1.0)
 
     if p.lightness != "Off":
         L, A, B = rgb_to_lab(r, g, b, gamma=True)
         if p.lightness == "Ha":
-            y_l = np.power(np.clip(H_raw, 0.0, 1.0), 2.2)
+            y_l = np.power(np.clip(H, 0.0, 1.0), 2.2)
             L_new = 116.0 * np.where(y_l > 0.008856, np.cbrt(np.maximum(y_l, 0.0)), 7.787 * y_l + 16.0 / 116.0) - 16.0
-            r, g, b = lab_to_rgb(L_new, A, B, gamma=True, knee=0.80)
+            r, g, b = lab_to_rgb(L_new, A, B, gamma=True, knee=0.82)
         elif p.lightness == "Original" and original is not None and original.width == H_raw.shape[1] and original.height == H_raw.shape[0]:
-            L_orig, _, _ = rgb_to_lab(original.data[0], original.data[1], original.data[2], gamma=True)
-            r, g, b = lab_to_rgb(L_orig, A, B, gamma=True, knee=0.80)
+            if original.channels >= 3:
+                L_orig, _, _ = rgb_to_lab(original.data[0], original.data[1], original.data[2], gamma=True)
+            else:
+                y_l = np.power(np.clip(original.data[0], 0.0, 1.0), 2.2)
+                L_orig = 116.0 * np.where(y_l > 0.008856, np.cbrt(np.maximum(y_l, 0.0)), 7.787 * y_l + 16.0 / 116.0) - 16.0
+            r, g, b = lab_to_rgb(L_orig, A, B, gamma=True, knee=0.82)
 
     if abs(p.highlight_reduction - 1.0) > 1e-3:
         m_hl = 0.5 / max(0.05, p.highlight_reduction)
         r, g, b = 1.0 - mtf(m_hl, 1.0 - r), 1.0 - mtf(m_hl, 1.0 - g), 1.0 - mtf(m_hl, 1.0 - b)
 
     if abs(p.brightness - 1.0) > 1e-3:
-        br = max(0.05, p.brightness)
-        r = br * r / ((br - 1.0) * r + 1.0)
-        g = br * g / ((br - 1.0) * g + 1.0)
-        b = br * b / ((br - 1.0) * b + 1.0)
+        r, g, b = _bounded_boost(r, p.brightness), _bounded_boost(g, p.brightness), _bounded_boost(b, p.brightness)
 
     out = np.clip(np.stack([r, g, b], axis=0), 0.0, 1.0).astype(np.float32)
     return AstroImage(data=np.ascontiguousarray(out), header=original.header if original is not None else fits.Header())
 
 
 # =============================================================================
-# 3. FEINSCHLIFF & FARB-PRESETS (Schatten- & Lichter-geschützt!)
+# 3. FEINSCHLIFF & FARB-PRESETS (Schatten- UND Kernschutz!)
 # =============================================================================
 
-def auto_color_balance(img: AstroImage) -> AstroImage:
+def linear_background_neutralize(img: AstroImage) -> AstroImage:
     if img.channels < 3:
         return img
     st = channel_stats(img)
@@ -551,7 +578,11 @@ def auto_color_balance(img: AstroImage) -> AstroImage:
     out = img.data.copy()
     for c in range(3):
         out[c] = np.clip(out[c] + (target - meds[c]), 0.0, 1.0)
-    return AstroImage(data=out, header=img.header)
+    return AstroImage(data=np.ascontiguousarray(out, dtype=np.float32), header=img.header)
+
+
+def auto_color_balance(img: AstroImage) -> AstroImage:
+    return linear_background_neutralize(img)
 
 
 def remove_green_scnr(img: AstroImage, amount: float = 0.5) -> AstroImage:
@@ -564,7 +595,7 @@ def remove_green_scnr(img: AstroImage, amount: float = 0.5) -> AstroImage:
     return AstroImage(data=np.clip(out, 0.0, 1.0).astype(np.float32), header=img.header)
 
 
-def adjust_sky(img: AstroImage, darker: bool, strength: float = 1.0) -> AstroImage:
+def adjust_sky(img: AstroImage, darker: bool, strength: float = 0.20) -> AstroImage:
     s = max(0.05, min(2.0, float(strength))) * 0.16
     if darker:
         pts = [[0.0, 0.0], [0.22, max(0.02, 0.22 - s * 0.55)], [0.55, max(0.35, 0.55 - s * 0.18)], [1.0, 1.0]]
@@ -576,7 +607,6 @@ def adjust_sky(img: AstroImage, darker: bool, strength: float = 1.0) -> AstroIma
 
 
 def masked_saturation(img: AstroImage, amount: float = 0.55) -> AstroImage:
-    """Sättigt Nebel & Strukturen, schützt aber SOWOHL Hintergrundrauschen als auch sehr helle Kerne."""
     if img.channels < 3:
         return img
     hwc = np.ascontiguousarray(img.data[:3].transpose(1, 2, 0), dtype=np.float32)
@@ -585,13 +615,10 @@ def masked_saturation(img: AstroImage, amount: float = 0.55) -> AstroImage:
     sample = L.ravel()[::max(1, L.size // 300_000)]
     med = float(np.median(sample))
     sigma = max(1e-4, 1.4826 * float(np.median(np.abs(sample - med))))
-    # 1) Schatten-Schutz (Hintergrund bleibt neutral)
+
     shadow_mask = np.clip((L - (med + 0.35 * sigma)) / (2.0 * sigma + 0.03), 0.0, 1.0)
-    # 2) Lichter-Schutz (sehr helle Kerne > 0.70 kippen nicht ins grelle Cyan)
-    hl_mask = np.clip((1.05 - L) / 0.35, 0.25, 1.0)
-    mask = shadow_mask * hl_mask
-    blur_r = max(1.5, min(img.height, img.width) * 0.002)
-    mask = cv2.GaussianBlur(mask.astype(np.float32), (0, 0), blur_r)
+    hl_mask = np.clip((0.96 - L) / 0.22, 0.20, 1.0)
+    mask = cv2.GaussianBlur((shadow_mask * hl_mask).astype(np.float32), (0, 0), max(1.5, min(img.height, img.width) * 0.002))
     boost = 1.0 + float(amount) * mask
     lab[:, :, 1] = np.clip(lab[:, :, 1] * boost, -127.0, 127.0)
     lab[:, :, 2] = np.clip(lab[:, :, 2] * boost, -127.0, 127.0)
@@ -600,7 +627,6 @@ def masked_saturation(img: AstroImage, amount: float = 0.55) -> AstroImage:
 
 
 def make_it_pop(img: AstroImage, strength: float = 0.45) -> AstroImage:
-    """Lokaler Multiskalen-Kontrast mit Schatten- & Lichterschutz (drückt schwache Ausläufer NICHT weg)."""
     if img.channels < 3:
         return img
     hwc = np.ascontiguousarray(img.data[:3].transpose(1, 2, 0), dtype=np.float32)
@@ -610,9 +636,7 @@ def make_it_pop(img: AstroImage, strength: float = 0.45) -> AstroImage:
     sample = Ln.ravel()[::max(1, Ln.size // 300_000)]
     med = float(np.median(sample))
     sigma = max(1e-4, 1.4826 * float(np.median(np.abs(sample - med))))
-    shadow_mask = np.clip((Ln - (med + 0.30 * sigma)) / (2.0 * sigma + 0.03), 0.0, 1.0)
-    hl_mask = np.clip((0.96 - Ln) / 0.26, 0.15, 1.0)
-    mask = shadow_mask * hl_mask
+    mask = np.clip((Ln - (med + 0.3 * sigma)) / (2.0 * sigma + 0.03), 0.0, 1.0) * np.clip((0.98 - Ln) / 0.18, 0.15, 1.0)
 
     side = float(min(img.height, img.width))
     blur_fine = cv2.GaussianBlur(L, (0, 0), max(2.0, side * 0.0028))
@@ -630,20 +654,17 @@ def apply_color_preset(img: AstroImage, preset: str, strength: float = 1.0) -> A
     hwc = np.ascontiguousarray(img.data[:3].transpose(1, 2, 0), dtype=np.float32)
 
     if preset == "Yellow to Copper & Gold":
-        # Sanftes SCNR + leuchtende Kupfer-/Lachs-Verschiebung ohne Abdunkeln des Randes
-        r, g, b = hwc[:, :, 0], hwc[:, :, 1], hwc[:, :, 2]
-        hwc[:, :, 1] = g + (np.minimum(g, 0.5 * (r + b)) - g) * min(0.6, 0.25 * k)
         lab = cv2.cvtColor(hwc, cv2.COLOR_RGB2Lab)
-        a, bb = lab[:, :, 1], lab[:, :, 2]
+        L, a, bb = lab[:, :, 0], lab[:, :, 1], lab[:, :, 2]
         C = np.sqrt(a * a + bb * bb)
         h_deg = (np.degrees(np.arctan2(bb, a)) + 360.0) % 360.0
-        d = np.minimum(np.abs(h_deg - 80.0), 360.0 - np.abs(h_deg - 80.0))
-        w = np.exp(-(d * d) / (2.0 * 48.0 * 48.0)) * np.clip(C / 8.0, 0.0, 1.0)
-        new_h = np.radians(h_deg - 22.0 * k * w)
+        d = np.minimum(np.abs(h_deg - 85.0), 360.0 - np.abs(h_deg - 85.0))
+        w = np.exp(-(d * d) / (2.0 * 52.0 * 52.0)) * np.clip(C / 8.0, 0.0, 1.0)
+        new_h = np.radians(h_deg - 24.0 * k * w)
         new_C = C * (1.0 + 0.25 * k * w)
-        lab[:, :, 0] = np.clip(lab[:, :, 0] + 1.8 * k * w, 0.0, 100.0)
         lab[:, :, 1] = np.clip(new_C * np.cos(new_h), -127.0, 127.0)
         lab[:, :, 2] = np.clip(new_C * np.sin(new_h), -127.0, 127.0)
+        lab[:, :, 0] = np.clip(L + 1.5 * k * w * np.clip((65.0 - L) / 40.0, 0.0, 1.0), 0.0, 100.0)
         res = np.clip(cv2.cvtColor(lab, cv2.COLOR_Lab2RGB), 0.0, 1.0)
 
     elif preset == "Blue to Teal":
@@ -653,14 +674,14 @@ def apply_color_preset(img: AstroImage, preset: str, strength: float = 1.0) -> A
         h_deg = (np.degrees(np.arctan2(bb, a)) + 360.0) % 360.0
         d = np.minimum(np.abs(h_deg - 275.0), 360.0 - np.abs(h_deg - 275.0))
         w = np.exp(-(d * d) / (2.0 * 50.0 * 50.0)) * np.clip(C / 8.0, 0.0, 1.0)
-        new_h = np.radians(h_deg - 24.0 * k * w)
+        new_h = np.radians(h_deg - 26.0 * k * w)
         new_C = C * (1.0 + 0.20 * k * w)
         lab[:, :, 1] = np.clip(new_C * np.cos(new_h), -127.0, 127.0)
         lab[:, :, 2] = np.clip(new_C * np.sin(new_h), -127.0, 127.0)
         res = np.clip(cv2.cvtColor(lab, cv2.COLOR_Lab2RGB), 0.0, 1.0)
 
     elif preset == "Dynamic Pop":
-        return masked_saturation(make_it_pop(img, 0.45 * k), 0.40 * k)
+        return masked_saturation(make_it_pop(img, 0.45 * k), 0.38 * k)
 
     elif preset == "Add Warmth":
         lut_r = CurvesCore.generate_lut([[0.0, 0.0], [0.5, min(0.95, 0.5 + 0.065 * k)], [1.0, 1.0]], 4096)
