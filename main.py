@@ -1258,7 +1258,7 @@ class MainWindow(QMainWindow):
             self.lbl_hdr_info.setText(t("Kein stark überstrahlter Kern erkannt (Kontrast moderat)."))
         else:
             self.lbl_hdr_info.setText(t(
-                "Der Kern ist <b>{r_orig:.1f}×</b> so hell wie dort, wo er beginnt; übrig bleibt das <b>{r_target:.1f}×</b>.",
+                "Kern-Dynamik: <b>{r_orig:.1f}×</b> → komprimiert auf <b>{r_target:.1f}×</b>",
                 r_orig=r_orig, r_target=r_target,
             ))
 

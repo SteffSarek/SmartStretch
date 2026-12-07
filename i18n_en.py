@@ -169,8 +169,8 @@ EN_STRINGS: dict[str, str] = {
         "For bright cores (Orion Nebula, galaxies): compresses highlights before stretching.",
     "Kein stark überstrahlter Kern erkannt (Kontrast moderat).":
         "No strongly blown-out core detected (moderate contrast).",
-    "Der Kern ist <b>{r_orig:.1f}×</b> so hell wie dort, wo er beginnt; übrig bleibt das <b>{r_target:.1f}×</b>.":
-        "Core peak is <b>{r_orig:.1f}×</b> brighter than its threshold; compressed to <b>{r_target:.1f}×</b>.",
+    "Kern-Dynamik: <b>{r_orig:.1f}×</b> → komprimiert auf <b>{r_target:.1f}×</b>":
+        "Core dynamic range: <b>{r_orig:.1f}×</b> → compressed to <b>{r_target:.1f}×</b>",
     "✔ Kern zähmen anwenden": "✔ Apply Core HDR",
     "Visuelle 6er Stretch-Auswahl (empfohlen)": "Visual 6-Tile Stretch Comparison (recommended)",
     "⊞ 6er Stretch-Vergleich öffnen (HMS & Statistical)": "⊞ Open 6-Tile Stretch Comparison (HMS & Statistical)",

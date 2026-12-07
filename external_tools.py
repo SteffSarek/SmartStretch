@@ -26,7 +26,6 @@ def default_windows_paths() -> Tuple[str, str]:
         shutil.which("rc-astro"),
         local / "RC-Astro" / "CLI" / "rc-astro.exe",
         prog / "RC-Astro" / "CLI" / "rc-astro.exe",
-        local / "Programs" / "AstroWizard" / "rc-astro.exe",
     ]
     grax = next((str(p) for p in grax_candidates if p and Path(p).is_file()), r"C:\Program Files\GraXpert\GraXpert.exe")
     rc = next((str(p) for p in rc_candidates if p and Path(p).is_file()), r"C:\Program Files\RC-Astro\CLI\rc-astro.exe")
