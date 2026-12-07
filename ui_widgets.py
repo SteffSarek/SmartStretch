@@ -4,12 +4,13 @@ from typing import Callable, Optional, Tuple
 from PySide6.QtCore import Qt, QPoint, QPointF, QRectF, QThread, Signal
 from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient, QWheelEvent
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog,
+    QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog,
     QFormLayout, QGraphicsPixmapItem, QGraphicsRectItem, QGraphicsScene,
     QGraphicsView, QHBoxLayout, QLabel, QLineEdit, QProgressBar, QPushButton,
     QSlider, QTextBrowser, QVBoxLayout, QWidget,
 )
 
+from i18n import SUPPORTED_LANGUAGES, get_about_html, t
 from logger_setup import get_logger
 
 APP_VERSION = "0.5"
@@ -77,8 +78,8 @@ STEP_INFO = [
     ("4. Dekonvolution (BlurX)", "Lineare Schärfung für runde Sterne und feine Nebelstrukturen."),
     ("5. Rauschreduzierung (NoiseX)", "Lineare Entrauschung vor dem Entsternen und Strecken."),
     ("6. Sternentfernung (linear)", "StarXTerminator auf linearen Daten – sichert echte lineare Sterne für Schritt 9."),
-    ("7. Strecken (HDR, Galerie & HMS)", "Optional Kern zähmen (HDR), 6er Stretch-Vergleich oder manuelles Feintuning mit VeraLux HMS."),
-    ("8. Farbe, Paletten & Feinschliff", "Paletten-Tuner, stapelbarer Feinschliff, VeraLux Curves sowie BlurX & NoiseX."),
+    ("7. Strecken (HDR, Galerie & HMS)", "Optional Kern zähmen (HDR), 6er Stretch-Vergleich oder manuelles Feintuning mit VeraLux HMS & SAS."),
+    ("8. Farbe, Paletten & Feinschliff", "Paletten-Tuner, stapelbarer Feinschliff, VeraLux Curves, Revela sowie BlurX & NoiseX."),
     ("9. Sterne einsetzen (StarComposer)", "VeraLux StarComposer v2.1.1 setzt die echten linearen Sterne zurück."),
     ("10. Export & Feinzuschnitt", "Letzter Bildausschnitt, finaler BlurX-Schliff und Export als TIFF, FITS, PNG oder JPEG."),
 ]
@@ -99,7 +100,7 @@ class NebulaSplash(QWidget):
         title.setStyleSheet("font-size: 22pt; font-weight: bold; color: #ffffff; background: transparent;")
         lay.addWidget(title)
 
-        ver = QLabel(f"Version {APP_VERSION}  ·  Schmalband- & VeraLux-Workflow")
+        ver = QLabel(t("Version {ver}  ·  Schmalband- & VeraLux-Workflow", ver=APP_VERSION))
         ver.setAlignment(Qt.AlignCenter)
         ver.setStyleSheet("font-size: 10pt; color: #9ea3be; background: transparent;")
         lay.addWidget(ver)
@@ -111,7 +112,7 @@ class NebulaSplash(QWidget):
                                 "QProgressBar::chunk { background: #6c63ff; border-radius: 3px; }")
         lay.addWidget(self.pbar)
 
-        self.lbl_status = QLabel("Starte SmartStretch…")
+        self.lbl_status = QLabel(t("Starte SmartStretch…"))
         self.lbl_status.setStyleSheet("font-size: 9.5pt; color: #c4c8e0; background: transparent; padding-top: 4px;")
         lay.addWidget(self.lbl_status)
         lay.addStretch(1)
@@ -400,20 +401,29 @@ class FloatSlider(QWidget):
 
 
 class SettingsDialog(QDialog):
-    def __init__(self, grax: str, rc: str, auto_cleanup: bool = True, parent=None):
+    def __init__(self, grax: str, rc: str, auto_cleanup: bool = True, language: str = "de", parent=None):
         super().__init__(parent)
-        self.setWindowTitle("SmartStretch – Einstellungen")
-        self.resize(650, 210)
+        self.setWindowTitle(t("SmartStretch – Einstellungen"))
+        self.resize(650, 240)
         lay = QVBoxLayout(self)
         form = QFormLayout()
+
+        self.cb_lang = QComboBox()
+        for code, label in SUPPORTED_LANGUAGES:
+            self.cb_lang.addItem(label, code)
+        idx = self.cb_lang.findData(language)
+        if idx >= 0:
+            self.cb_lang.setCurrentIndex(idx)
+        form.addRow(t("Sprache / Language:"), self.cb_lang)
+
         self.ed_rc = QLineEdit(rc)
         self.ed_grax = QLineEdit(grax)
         form.addRow("rc-astro.exe (BlurX/NoiseX/StarX):", self._row(self.ed_rc))
         form.addRow("GraXpert.exe (optional):", self._row(self.ed_grax))
 
-        self.chk_cleanup = QCheckBox("Arbeitsordner (SmartStretch_work) beim Beenden automatisch aufräumen")
+        self.chk_cleanup = QCheckBox(t("Arbeitsordner (SmartStretch_work) beim Beenden automatisch aufräumen"))
         self.chk_cleanup.setChecked(auto_cleanup)
-        self.chk_cleanup.setToolTip("Löscht temporäre 32-Bit-FITS-Snapshots (Undo-Verlauf) beim Schließen und spart mehrere GB Speicherplatz.")
+        self.chk_cleanup.setToolTip(t("Löscht temporäre 32-Bit-FITS-Snapshots (Undo-Verlauf) beim Schließen und spart mehrere GB Speicherplatz."))
         form.addRow(self.chk_cleanup)
 
         lay.addLayout(form)
@@ -421,14 +431,17 @@ class SettingsDialog(QDialog):
         btns.accepted.connect(self.accept); btns.rejected.connect(self.reject)
         lay.addWidget(btns)
 
+    def selected_language(self) -> str:
+        return str(self.cb_lang.currentData() or "de")
+
     def _row(self, ed: QLineEdit) -> QWidget:
         w = QWidget(); h = QHBoxLayout(w); h.setContentsMargins(0, 0, 0, 0)
-        b = QPushButton("Wählen…"); b.clicked.connect(lambda: self._pick(ed))
+        b = QPushButton(t("Wählen…")); b.clicked.connect(lambda: self._pick(ed))
         h.addWidget(ed, 1); h.addWidget(b)
         return w
 
     def _pick(self, ed: QLineEdit) -> None:
-        p, _ = QFileDialog.getOpenFileName(self, "Programm wählen", ed.text(), "Programme (*.exe);;Alle (*.*)")
+        p, _ = QFileDialog.getOpenFileName(self, t("Programm wählen"), ed.text(), t("Programme (*.exe);;Alle (*.*)"))
         if p:
             ed.setText(p)
 
@@ -436,48 +449,14 @@ class SettingsDialog(QDialog):
 class AboutDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Über SmartStretch & Lizenzen")
-        self.resize(680, 580)
+        self.setWindowTitle(t("Über SmartStretch & Lizenzen"))
+        self.resize(680, 620)
         lay = QVBoxLayout(self)
 
         browser = QTextBrowser()
         browser.setOpenExternalLinks(True)
         browser.setStyleSheet("background-color: #191b24; border: 1px solid #323548; border-radius: 6px; padding: 10px;")
-        browser.setHtml(f"""
-        <h2 style="color:#8f96ff; margin-bottom:2px;">SmartStretch {APP_VERSION}</h2>
-        <p style="color:#a6aac2; margin-top:0;">Linearer Schmalband- &amp; Dualband-Astro-Workflow für Windows (Python / PySide6)</p>
-
-        <p><b>Lizenz:</b> Dieses Programm ist Freie Software unter der
-        <b>GNU General Public License v3.0 oder neuer (GPL-3.0-or-later)</b>.<br>
-        Es wird ohne jede Gewährleistung bereitgestellt. Lizenztext:
-        <a style="color:#8f96ff;" href="https://www.gnu.org/licenses/gpl-3.0.html">gnu.org/licenses/gpl-3.0.html</a></p>
-
-        <h3 style="color:#ffd978;">Enthaltene Algorithmen &amp; portierte Skripte</h3>
-        <ul>
-          <li><b>VeraLux Suite</b> (HyperMetric Stretch v1.5.2, Curves v1.0.1, StarComposer v2.1.1, Alchemy)<br>
-              Autor: <b>Riccardo Paterniti (2025)</b> · Lizenz: <b>GPL-3.0-or-later</b><br>
-              <a style="color:#8f96ff;" href="https://gitlab.com/free-astro/siril-scripts">gitlab.com/free-astro/siril-scripts</a></li><br>
-          <li><b>AutoGradientRemoval v1.1.0</b> (Multiskalen-Hintergrundabzug mit Strukturschutz)<br>
-              Autor: <b>Cyril Richard (2026)</b> · Lizenz: <b>GPL-3.0-or-later</b></li><br>
-          <li><b>AutoCrop v1.1</b> (Kontur- &amp; Largest-Interior-Rectangle-Ansatz für Hybrid-AutoCrop)<br>
-              Autor: <b>Gottfried Rotter (2025)</b> · Lizenz: <b>MIT License</b></li><br>
-          <li><b>Nebulist (DracoSHO)</b> (Draco-Multi-HDU-Erkennung, CIE-L*a*b*-LRGB, NarrowbandNormalization-, PSCM- &amp; rc-astro-JSON-Portierung)<br>
-              Autor: <b>Bernd Zweverink (2026)</b> · Lizenz: <b>GPL-3.0-or-later</b></li><br>
-          <li><b>NarrowbandNormalization</b> (Paletten &amp; Synthetisches Grün, nach veröffentlichtem Verfahren)<br>
-              Autoren: <b>Bill Blanshan &amp; Mike Cranfield (Cosmic Photons)</b></li><br>
-          <li><b>Planck Star Color Mapping (PSCM)</b> (Sternfarben-Verfahren)<br>
-              Autor: <b>DrRaupach</b> · <a style="color:#8f96ff;" href="https://drraupach.github.io/PSCM/">drraupach.github.io/PSCM/</a></li>
-        </ul>
-
-        <h3 style="color:#ffd978;">Externe Programme (separat installiert, kein Code enthalten)</h3>
-        <ul>
-          <li><b>BlurXTerminator, NoiseXTerminator, StarXTerminator (rc-astro CLI)</b> – Russell Croman / RC-Astro (kommerziell, eigene Lizenz erforderlich)</li>
-          <li><b>GraXpert</b> – Steffen Hirtle &amp; Mitwirkende (GPL-3.0)</li>
-        </ul>
-
-        <h3 style="color:#ffd978;">Verwendete Open-Source-Bibliotheken</h3>
-        <p style="color:#b8bcd4;">PySide6 / Qt (LGPL-3.0), NumPy, SciPy, Astropy, tifffile (BSD-3), OpenCV (Apache-2.0).</p>
-        """)
+        browser.setHtml(get_about_html(APP_VERSION))
         lay.addWidget(browser, 1)
 
         btns = QDialogButtonBox(QDialogButtonBox.Close)

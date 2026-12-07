@@ -234,6 +234,10 @@ def _hms_anchor_adaptive(data: np.ndarray, weights: Tuple[float, float, float]) 
     target_val = float(hist_smooth[peak_idx]) * 0.06
     cands = np.where(hist_smooth[:peak_idx] < target_val)[0]
     anchor = float(bin_edges[cands[-1]]) if len(cands) > 0 else float(np.percentile(sample, 0.5))
+    if (data.ndim == 3 or data.ndim == 2) and data.shape[0] == 3:
+        c_stride = max(1, data[0].size // 500_000)
+        min_ch = min(float(np.percentile(data[c].ravel()[::c_stride], 0.5)) for c in range(3))
+        anchor = min(anchor, max(0.0, min_ch - 0.00025))
     return max(0.0, anchor)
 
 
@@ -255,6 +259,7 @@ def _hms_ihs(data: np.ndarray | float, D: float, b: float):
 
 
 def hms_auto_solve(img: AstroImage, p: HMSParams) -> float:
+    """Berechnet optimales Log D auf das echte Himmels-Perzentil (15%), damit flächige Nebel nicht absaufen."""
     weights = SENSOR_PROFILES.get(p.profile, SENSOR_PROFILES[DEFAULT_PROFILE])
     arr = img.data
     step = max(1, (img.height * img.width) // 100_000)
@@ -269,14 +274,15 @@ def hms_auto_solve(img: AstroImage, p: HMSParams) -> float:
         0.7 * ((np.clip(p9999 / (p999 + 1e-9), 1.0, 5.0) - 1.0) / 4.0)
         + 0.3 * np.clip((np.count_nonzero(valid > p999) / valid.size) * 200.0, 0.0, 1.0), 0.0, 1.0))
 
-    med_in = float(np.median(valid))
+    # 15%-Perzentil = echter Himmels-Hintergrund (nicht 50%-Median, der bei großen Nebeln mitten im Nebel liegt!)
+    sky_in = max(1e-6, float(np.percentile(valid, 15.0)))
     target_temp = p.target_bg
     best_log_d = 2.0
     for _ in range(15):
         lo, hi = 0.0, 7.0
         for _ in range(40):
             mid = 0.5 * (lo + hi)
-            val = float(_hms_ihs(med_in, 10.0 ** mid, p.protect_b))
+            val = float(_hms_ihs(sky_in, 10.0 ** mid, p.protect_b))
             best_log_d = mid
             if abs(val - target_temp) < 0.0001:
                 break
@@ -289,7 +295,7 @@ def hms_auto_solve(img: AstroImage, p: HMSParams) -> float:
         if p.mode != "ready_to_use":
             break
         vs = _hms_ihs(valid, 10.0 ** best_log_d, p.protect_b)
-        if max(float(np.min(vs)), float(np.median(vs)) - 2.7 * float(np.std(vs))) <= 0.001:
+        if max(float(np.min(vs)), float(np.percentile(vs, 15.0)) - 2.7 * float(np.std(vs))) <= 0.001:
             break
         target_temp -= 0.015
         if target_temp < 0.05:
@@ -318,7 +324,7 @@ def _hms_linear_expansion(L: np.ndarray, factor: float) -> np.ndarray:
 
 
 def hms_stretch(img: AstroImage, p: HMSParams, ceil_target: float = 0.88) -> AstroImage:
-    """VeraLux HyperMetric Stretch v1.5.2 (sternlos-sicherer Kernschutz)."""
+    """VeraLux HyperMetric Stretch v1.5.2 (mit echtem 15%-Himmelsanker gegen Nebel-Absaufen)."""
     weights = SENSOR_PROFILES.get(p.profile, SENSOR_PROFILES[DEFAULT_PROFILE])
     rw, gw, bw = weights
     arr = np.nan_to_num(img.data.astype(np.float32, copy=True), nan=0.0, posinf=1.0, neginf=0.0)
@@ -351,15 +357,20 @@ def hms_stretch(img: AstroImage, p: HMSParams, ceil_target: float = 0.88) -> Ast
     final = np.clip(final * 0.995 + 0.005, 0.0, 1.0).astype(np.float32)
     if p.mode == "ready_to_use":
         L_raw = (rw * final[0] + gw * final[1] + bw * final[2]) if is_rgb else final[0]
-        med_L, std_L, min_L = float(np.median(L_raw)), float(np.std(L_raw)), float(np.min(L_raw))
-        global_floor = max(min_L, med_L - 2.7 * std_L)
         stride = max(1, L_raw.size // 500_000)
-        soft_ceil = max(float(np.percentile(final[c].ravel()[::stride], 99.9)) for c in range(3)) if is_rgb else float(np.percentile(L_raw.ravel()[::stride], 99.9))
+        l_samp = L_raw.ravel()[::stride]
+        p15_raw = float(np.percentile(l_samp, 15.0))
+        std_L, min_L = float(np.std(l_samp)), float(np.min(L_raw))
+        global_floor = max(min_L, p15_raw - 2.7 * std_L)
+        if is_rgb:
+            min_ch_floor = min(float(np.percentile(final[c].ravel()[::stride], 0.5)) for c in range(3))
+            global_floor = min(global_floor, min_ch_floor)
+        soft_ceil = max(float(np.percentile(final[c].ravel()[::stride], 99.9)) for c in range(3)) if is_rgb else float(np.percentile(l_samp, 99.9))
         soft_ceil = max(soft_ceil, global_floor + 1e-6)
         sc = (float(ceil_target) - 0.005) / (soft_ceil - global_floor + 1e-9)
         final = np.clip((final - global_floor) * sc + 0.005, 0.0, 1.0)
         L = (rw * final[0] + gw * final[1] + bw * final[2]) if is_rgb else final[0]
-        cur_bg = float(np.median(L))
+        cur_bg = float(np.percentile(L.ravel()[::stride], 15.0))
         if 0.0 < cur_bg < 1.0 and abs(cur_bg - p.target_bg) > 1e-3:
             m = (cur_bg * (p.target_bg - 1.0)) / (cur_bg * (2.0 * p.target_bg - 1.0) - p.target_bg)
             final = mtf(m, final)
@@ -442,7 +453,7 @@ class NBNParams:
     oiii_boost: float = 1.40
     sii_boost: float = 1.00
     scnr: float = 0.00
-    shadow_point: float = 0.85
+    shadow_point: float = 0.30
     highlight_reduction: float = 1.15
     brightness: float = 1.00
     lightness: str = "Off"
@@ -570,14 +581,70 @@ def apply_nbn(S_raw: np.ndarray, H_raw: np.ndarray, O_raw: np.ndarray,
 # =============================================================================
 
 def linear_background_neutralize(img: AstroImage) -> AstroImage:
+    """Neutralisiert R/G/B anhand der dunkelsten Himmelslücken (2-18% Luminanz), schützt flächige H-alpha-Nebel."""
     if img.channels < 3:
         return img
-    st = channel_stats(img)
-    meds = [s[0] for s in st]
+    arr = img.data
+    lum = 0.2126 * arr[0] + 0.7152 * arr[1] + 0.0722 * arr[2]
+    stride = max(1, lum.size // 400_000)
+    lum_s = lum.ravel()[::stride]
+    valid = lum_s > 1e-6
+    if int(np.count_nonzero(valid)) < 200:
+        return img
+    thr_lo = float(np.percentile(lum_s[valid], 2.0))
+    thr_hi = float(np.percentile(lum_s[valid], 18.0))
+    sky_mask = valid & (lum_s >= thr_lo) & (lum_s <= thr_hi)
+    if int(np.count_nonzero(sky_mask)) < 50:
+        sky_mask = valid
+
+    meds = [float(np.median(arr[c].ravel()[::stride][sky_mask])) for c in range(3)]
     target = float(np.median(meds))
-    out = img.data.copy()
+    out = arr.copy()
     for c in range(3):
         out[c] = np.clip(out[c] + (target - meds[c]), 0.0, 1.0)
+    return AstroImage(data=np.ascontiguousarray(out, dtype=np.float32), header=img.header)
+
+
+def linear_star_white_balance(img: AstroImage) -> AstroImage:
+    """Neutralisiert den Himmel und kalibriert RGB auf ungesättigte Feld-Sterne (für Breitband/Galaxien)."""
+    if img.channels < 3:
+        return img
+    arr = img.data.astype(np.float32, copy=False)
+    lum = 0.2126 * arr[0] + 0.7152 * arr[1] + 0.0722 * arr[2]
+    stride = max(1, lum.size // 400_000)
+    lum_s = lum.ravel()[::stride]
+    valid = lum_s > 1e-6
+    if int(np.count_nonzero(valid)) < 200:
+        return img
+
+    thr_lo = float(np.percentile(lum_s[valid], 2.0))
+    thr_hi = float(np.percentile(lum_s[valid], 18.0))
+    sky_mask = valid & (lum_s >= thr_lo) & (lum_s <= thr_hi)
+    if int(np.count_nonzero(sky_mask)) < 50:
+        sky_mask = valid
+
+    bg = [float(np.median(arr[c].ravel()[::stride][sky_mask])) for c in range(3)]
+    target_bg = float(np.median(bg))
+
+    # Punkt-Sterne über Hochpass (L - Blur) isolieren, damit Nebel oder Galaxienkerne nicht stören
+    l_blur = cv2.GaussianBlur(lum, (0, 0), 8.0)
+    star_hp = lum - l_blur
+    hp_thr = max(1e-5, float(np.percentile(star_hp.ravel()[::stride], 99.3)))
+    peak_max = np.maximum(arr[0], np.maximum(arr[1], arr[2]))
+    star_mask = (star_hp > hp_thr) & (peak_max < 0.85)
+    if int(np.count_nonzero(star_mask)) < 20:
+        return linear_background_neutralize(img)
+
+    sums = [float(np.maximum(arr[c][star_mask] - bg[c], 0.0).sum()) for c in range(3)]
+    if min(sums) <= 1e-6:
+        return linear_background_neutralize(img)
+
+    ref_sum = float(np.median(sums))
+    gains = [max(0.25, min(4.0, ref_sum / s)) for s in sums]
+
+    out = np.empty_like(arr)
+    for c in range(3):
+        out[c] = np.clip(target_bg + (arr[c] - bg[c]) * gains[c], 0.0, 1.0)
     return AstroImage(data=np.ascontiguousarray(out, dtype=np.float32), header=img.header)
 
 

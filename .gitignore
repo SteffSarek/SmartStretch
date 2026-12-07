@@ -179,3 +179,42 @@ cython_debug/
 #  refer to https://docs.cursor.com/context/ignore-files
 .cursorignore
 .cursorindexingignore
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+
+# Virtuelle Umgebungen & Secrets
+.venv/
+venv/
+env/
+.env
+
+# PyInstaller Build- & Release-Ausgaben (SmartStretch.spec bleibt im Repo!)
+!SmartStretch.spec
+build/
+dist/
+release/
+
+# Logs & temporaere SmartStretch-Snapshots
+*.log
+*.log.*
+SmartStretch_work/
+
+# Lokale Astro-Testbilder (nicht ins Git-Repo laden!)
+*.fits
+*.fit
+*.fts
+*.tif
+*.tiff
+*.xisf
+
+# IDE & Betriebssystem
+.vscode/
+.idea/
+Thumbs.db
+Desktop.ini
+.DS_Store

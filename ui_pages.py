@@ -6,6 +6,7 @@ from PySide6.QtWidgets import (
     QSpinBox, QStackedWidget, QTabWidget, QVBoxLayout, QWidget,
 )
 
+from i18n import t
 from ui_widgets import FloatSlider
 from veralux_engines import (
     DEFAULT_PROFILE, NBN_LIGHTNESS, NBN_MODES, NBN_PALETTES, SENSOR_PROFILES,
@@ -30,16 +31,16 @@ def build_all_pages(win, pages: QStackedWidget) -> None:
 
 def _page_1_load(win) -> QWidget:
     w = QWidget(); lay = QVBoxLayout(w)
-    g1 = QGroupBox("Eingabedateien"); gl = QVBoxLayout(g1)
-    b1 = QPushButton("FITS-Datei öffnen (Draco SHO oder Dualband / OSC)")
+    g1 = QGroupBox(t("Eingabedateien")); gl = QVBoxLayout(g1)
+    b1 = QPushButton(t("FITS-Datei öffnen (Draco SHO oder Dualband / OSC)"))
     b1.setObjectName("PrimaryBtn"); b1.clicked.connect(win._load_single_or_draco)
     gl.addWidget(b1)
 
-    b2 = QPushButton("Zwei getrennte Stacks öffnen (SO + HO → SHO)")
+    b2 = QPushButton(t("Zwei getrennte Stacks öffnen (SO + HO → SHO)"))
     b2.clicked.connect(win._load_two_stacks)
     gl.addWidget(b2)
 
-    win.lbl_loaded_info = QLabel("Noch keine Datei geladen.")
+    win.lbl_loaded_info = QLabel(t("Noch keine Datei geladen."))
     win.lbl_loaded_info.setWordWrap(True)
     win.lbl_loaded_info.setStyleSheet("color: #a6aac2; padding-top: 8px;")
     gl.addWidget(win.lbl_loaded_info)
@@ -49,9 +50,9 @@ def _page_1_load(win) -> QWidget:
 
 def _page_2_crop(win) -> QWidget:
     w = QWidget(); lay = QVBoxLayout(w)
-    g1 = QGroupBox("Hybrid Auto-Crop (Kontur + LIR + Rauschen)"); g1l = QVBoxLayout(g1)
+    g1 = QGroupBox(t("Hybrid Auto-Crop (Kontur + LIR + Rauschen)")); g1l = QVBoxLayout(g1)
 
-    win.chk_ac_refine = QCheckBox("Rausch-Feinschnitt (Dithering-Ränder entfernen)")
+    win.chk_ac_refine = QCheckBox(t("Rausch-Feinschnitt (Dithering-Ränder entfernen)"))
     win.chk_ac_refine.setChecked(win.ac_params.refine_noise)
     win.chk_ac_refine.toggled.connect(lambda v: setattr(win.ac_params, "refine_noise", v))
     g1l.addWidget(win.chk_ac_refine)
@@ -59,19 +60,19 @@ def _page_2_crop(win) -> QWidget:
     f_ac = QFormLayout()
     win.sl_ac_tol = FloatSlider(1.05, 2.50, win.ac_params.noise_tolerance, 2)
     win.sl_ac_tol.valueChanged.connect(lambda v: setattr(win.ac_params, "noise_tolerance", v))
-    f_ac.addRow("Rausch-Toleranz:", win.sl_ac_tol)
+    f_ac.addRow(t("Rausch-Toleranz:"), win.sl_ac_tol)
 
     win.sp_ac_margin = QSpinBox()
     win.sp_ac_margin.setRange(0, 100)
     win.sp_ac_margin.setValue(win.ac_params.margin)
     win.sp_ac_margin.valueChanged.connect(lambda v: setattr(win.ac_params, "margin", v))
-    f_ac.addRow("Sicherheitsrand (px):", win.sp_ac_margin)
+    f_ac.addRow(t("Sicherheitsrand (px):"), win.sp_ac_margin)
     g1l.addLayout(f_ac)
 
     row_ac = QHBoxLayout()
-    b_auto = QPushButton("Auto-Crop erkennen"); b_auto.setObjectName("GoldBtn")
+    b_auto = QPushButton(t("Auto-Crop erkennen")); b_auto.setObjectName("GoldBtn")
     b_auto.clicked.connect(win._crop_auto_detect)
-    b_ac_def = QPushButton("↺ Standard"); b_ac_def.clicked.connect(win._reset_autocrop)
+    b_ac_def = QPushButton(t("↺ Standard")); b_ac_def.clicked.connect(win._reset_autocrop)
     row_ac.addWidget(b_auto, 1); row_ac.addWidget(b_ac_def)
     g1l.addLayout(row_ac)
 
@@ -82,38 +83,38 @@ def _page_2_crop(win) -> QWidget:
         row_pct.addWidget(b)
     g1l.addLayout(row_pct); lay.addWidget(g1)
 
-    g2 = QGroupBox("Freier Zuschnitt"); g2l = QVBoxLayout(g2)
-    win.btn_free_crop = QPushButton("✂ Rahmen direkt im Bild aufziehen")
+    g2 = QGroupBox(t("Freier Zuschnitt")); g2l = QVBoxLayout(g2)
+    win.btn_free_crop = QPushButton(t("✂ Rahmen direkt im Bild aufziehen"))
     win.btn_free_crop.setCheckable(True); win.btn_free_crop.setObjectName("PrimaryBtn")
     win.btn_free_crop.toggled.connect(win._toggle_free_crop)
     g2l.addWidget(win.btn_free_crop)
 
     grid_px = QGridLayout()
     win.sp_cl, win.sp_ct, win.sp_cr, win.sp_cb = [QSpinBox() for _ in range(4)]
-    for i, (lbl, sp, attr) in enumerate((("Links:", win.sp_cl, "left"), ("Oben:", win.sp_ct, "top"),
-                                         ("Rechts:", win.sp_cr, "right"), ("Unten:", win.sp_cb, "bottom"))):
+    for i, (lbl, sp, attr) in enumerate(((t("Links:"), win.sp_cl, "left"), (t("Oben:"), win.sp_ct, "top"),
+                                         (t("Rechts:"), win.sp_cr, "right"), (t("Unten:"), win.sp_cb, "bottom"))):
         sp.setRange(0, 6000)
         sp.valueChanged.connect(lambda v, a=attr: win._on_crop_spin(a, v))
         grid_px.addWidget(QLabel(lbl), i // 2, (i % 2) * 2)
         grid_px.addWidget(sp, i // 2, (i % 2) * 2 + 1)
     g2l.addLayout(grid_px)
 
-    b_apply = QPushButton("✔ Zuschnitt anwenden"); b_apply.setObjectName("GreenBtn")
+    b_apply = QPushButton(t("✔ Zuschnitt anwenden")); b_apply.setObjectName("GreenBtn")
     b_apply.clicked.connect(lambda: win._apply_pending_crop(step_idx=1))
     g2l.addWidget(b_apply); lay.addWidget(g2)
 
-    g3 = QGroupBox("Seitenverhältnis"); g3l = QGridLayout(g3)
+    g3 = QGroupBox(t("Seitenverhältnis")); g3l = QGridLayout(g3)
     for i, (txt, rw, rh) in enumerate((("1:1", 1, 1), ("16:9", 16, 9), ("4:5", 4, 5), ("3:2", 3, 2), ("4:3", 4, 3), ("9:16", 9, 16))):
         b = QPushButton(txt); b.clicked.connect(lambda _, a=rw, c=rh: win._crop_aspect(a, c, step_idx=1))
         g3l.addWidget(b, i // 3, i % 3)
     lay.addWidget(g3)
 
-    g4 = QGroupBox("Ausrichtung"); g4l = QGridLayout(g4)
+    g4 = QGroupBox(t("Ausrichtung")); g4l = QGridLayout(g4)
     for i, (txt, fn) in enumerate((
-        ("⇄ Spiegeln H", lambda: win._apply_geom("Spiegeln H", lambda im: flip_image(im, True))),
-        ("⇅ Spiegeln V", lambda: win._apply_geom("Spiegeln V", lambda im: flip_image(im, False))),
-        ("↻ 90° rechts", lambda: win._apply_geom("Drehen 90° CW", lambda im: rotate_image(im, True))),
-        ("↺ 90° links", lambda: win._apply_geom("Drehen 90° CCW", lambda im: rotate_image(im, False))),
+        (t("⇄ Spiegeln H"), lambda: win._apply_geom("Flip H", lambda im: flip_image(im, True))),
+        (t("⇅ Spiegeln V"), lambda: win._apply_geom("Flip V", lambda im: flip_image(im, False))),
+        (t("↻ 90° rechts"), lambda: win._apply_geom("Rotate 90° CW", lambda im: rotate_image(im, True))),
+        (t("↺ 90° links"), lambda: win._apply_geom("Rotate 90° CCW", lambda im: rotate_image(im, False))),
     )):
         b = QPushButton(txt); b.clicked.connect(fn); g4l.addWidget(b, i // 2, i % 2)
     lay.addWidget(g4); lay.addStretch(1)
@@ -122,88 +123,96 @@ def _page_2_crop(win) -> QWidget:
 
 def _page_3_gradient(win) -> QWidget:
     w = QWidget(); lay = QVBoxLayout(w)
-    g1 = QGroupBox("AutoGradientRemoval (integriert)"); f1 = QFormLayout(g1)
+    g1 = QGroupBox(t("AutoGradientRemoval (integriert)")); f1 = QFormLayout(g1)
     win.sl_agr_sc = FloatSlider(1.0, 10.0, win.agr_params.scale, 1)
     win.sl_agr_sc.valueChanged.connect(lambda v: setattr(win.agr_params, "scale", v))
-    f1.addRow("Scale (glatter →):", win.sl_agr_sc)
+    f1.addRow(t("Scale (glatter →):"), win.sl_agr_sc)
 
     win.sl_agr_sm = FloatSlider(0.0, 3.0, win.agr_params.smoothness, 1)
     win.sl_agr_sm.valueChanged.connect(lambda v: setattr(win.agr_params, "smoothness", v))
     f1.addRow("Smoothness:", win.sl_agr_sm)
 
-    win.chk_agr_prot = QCheckBox("Strukturschutz (Nebel schützen)"); win.chk_agr_prot.setChecked(True)
+    win.chk_agr_prot = QCheckBox(t("Strukturschutz (Nebel schützen)")); win.chk_agr_prot.setChecked(True)
     win.chk_agr_prot.toggled.connect(lambda v: setattr(win.agr_params, "protect", v)); f1.addRow(win.chk_agr_prot)
 
     win.sl_agr_pt = FloatSlider(0.005, 0.30, win.agr_params.protect_threshold, 3)
     win.sl_agr_pt.valueChanged.connect(lambda v: setattr(win.agr_params, "protect_threshold", v))
-    f1.addRow("Schutz-Schwelle:", win.sl_agr_pt)
+    f1.addRow(t("Schutz-Schwelle:"), win.sl_agr_pt)
 
     win.sl_agr_pa = FloatSlider(0.0, 1.0, win.agr_params.protect_amount, 2)
     win.sl_agr_pa.valueChanged.connect(lambda v: setattr(win.agr_params, "protect_amount", v))
-    f1.addRow("Schutz-Stärke:", win.sl_agr_pa)
+    f1.addRow(t("Schutz-Stärke:"), win.sl_agr_pa)
 
-    win.chk_agr_simp = QCheckBox("Polynom-Vorstufe (starke Gradienten)")
+    win.chk_agr_simp = QCheckBox(t("Polynom-Vorstufe (starke Gradienten)"))
     win.chk_agr_simp.toggled.connect(lambda v: setattr(win.agr_params, "simplified", v)); f1.addRow(win.chk_agr_simp)
 
     win.cb_agr_mode = QComboBox(); win.cb_agr_mode.addItems(["subtract", "divide"])
-    win.cb_agr_mode.currentTextChanged.connect(lambda v: setattr(win.agr_params, "mode", v)); f1.addRow("Modus:", win.cb_agr_mode)
+    win.cb_agr_mode.currentTextChanged.connect(lambda v: setattr(win.agr_params, "mode", v)); f1.addRow(t("Modus:"), win.cb_agr_mode)
 
     row_ab = QHBoxLayout()
-    b_agr = QPushButton("▶ Ausführen"); b_agr.setObjectName("PrimaryBtn"); b_agr.clicked.connect(win._run_agr)
-    b_def = QPushButton("↺ Standard"); b_def.clicked.connect(win._reset_agr)
+    b_agr = QPushButton(t("▶ Ausführen")); b_agr.setObjectName("PrimaryBtn"); b_agr.clicked.connect(win._run_agr)
+    b_def = QPushButton(t("↺ Standard")); b_def.clicked.connect(win._reset_agr)
     row_ab.addWidget(b_agr, 1); row_ab.addWidget(b_def); f1.addRow(row_ab)
 
-    win.btn_show_bg = QPushButton("Hintergrundmodell anzeigen"); win.btn_show_bg.setCheckable(True); win.btn_show_bg.setEnabled(False)
+    win.btn_show_bg = QPushButton(t("Hintergrundmodell anzeigen")); win.btn_show_bg.setCheckable(True); win.btn_show_bg.setEnabled(False)
     win.btn_show_bg.toggled.connect(win._toggle_bg_model); f1.addRow(win.btn_show_bg)
     lay.addWidget(g1)
 
-    # Lineare Hintergrund-Neutralisierung vor dem Stretch
-    g_bn = QGroupBox("Lineare Farbbalance (empfohlen vor Stretch)"); g_bnl = QVBoxLayout(g_bn)
-    b_bn = QPushButton("Hintergrund linear neutralisieren"); b_bn.setObjectName("GoldBtn")
+    # Lineare Hintergrund-Neutralisierung & Stern-Weißabgleich vor dem Stretch
+    g_bn = QGroupBox(t("Lineare Farbbalance (vor dem Stretch)")); g_bnl = QVBoxLayout(g_bn)
+    b_bn = QPushButton(t("Hintergrund linear neutralisieren")); b_bn.setObjectName("GoldBtn")
     b_bn.clicked.connect(win._run_linear_bg_neutralize)
     g_bnl.addWidget(b_bn)
-    lbl_bn = QLabel("Gleicht R, G und B auf denselben Himmels-Hintergrund an, bevor gestreckt wird.")
+
+    b_swb = QPushButton(t("Weißabgleich auf Sterne (nur Breitband / RGB)")); b_swb.setObjectName("PrimaryBtn")
+    b_swb.clicked.connect(win._run_linear_star_wb)
+    g_bnl.addWidget(b_swb)
+
+    lbl_bn = QLabel(t(
+        "• Hintergrund neutralisieren: für Dualband / Schmalband (HO / SHO).\n"
+        "• Weißabgleich auf Sterne: nur bei Breitband-RGB (Galaxien, Reflexionsnebel) sinnvoll – bei Dualband nicht nötig."
+    ))
     lbl_bn.setWordWrap(True); lbl_bn.setStyleSheet("color: #9ea3be; font-size: 9pt;")
     g_bnl.addWidget(lbl_bn)
     lay.addWidget(g_bn)
 
-    g2 = QGroupBox("Alternative: GraXpert (extern)"); f2 = QFormLayout(g2)
+    g2 = QGroupBox(t("Alternative: GraXpert (extern)")); f2 = QFormLayout(g2)
     win.sl_grax_sm = FloatSlider(0.0, 1.0, 0.1, 2); f2.addRow("Smoothing:", win.sl_grax_sm)
-    win.cb_grax_corr = QComboBox(); win.cb_grax_corr.addItems(["Subtraction", "Division"]); f2.addRow("Korrektur:", win.cb_grax_corr)
-    b_grax = QPushButton("GraXpert starten"); b_grax.clicked.connect(win._run_graxpert); f2.addRow(b_grax)
+    win.cb_grax_corr = QComboBox(); win.cb_grax_corr.addItems(["Subtraction", "Division"]); f2.addRow(t("Korrektur:"), win.cb_grax_corr)
+    b_grax = QPushButton(t("GraXpert starten")); b_grax.clicked.connect(win._run_graxpert); f2.addRow(b_grax)
     lay.addWidget(g2); lay.addStretch(1)
     return w
 
 
 def _page_4_bxt(win) -> QWidget:
     w = QWidget(); lay = QVBoxLayout(w)
-    g1 = QGroupBox("BlurXTerminator – Voreinstellungen"); g1l = QVBoxLayout(g1)
-    b_norm = QPushButton("Standard (Sterne 0.50 · Nebel 0.50 · Auto-PSF)"); b_norm.setObjectName("PrimaryBtn")
+    g1 = QGroupBox(t("BlurXTerminator – Voreinstellungen")); g1l = QVBoxLayout(g1)
+    b_norm = QPushButton(t("Standard (Sterne 0.50 · Nebel 0.50 · Auto-PSF)")); b_norm.setObjectName("PrimaryBtn")
     b_norm.clicked.connect(lambda: win._run_bxt(0.50, 0.0, 0.50, True, 2.0, "BlurX (Standard)", 3)); g1l.addWidget(b_norm)
     row_p = QHBoxLayout()
-    b_l = QPushButton("Sanft (0.25 / 0.30)"); b_l.clicked.connect(lambda: win._run_bxt(0.25, 0.0, 0.30, True, 2.0, "BlurX (Sanft)", 3))
-    b_s = QPushButton("Kräftig (0.65 / 0.75)"); b_s.clicked.connect(lambda: win._run_bxt(0.65, 0.0, 0.75, True, 2.0, "BlurX (Kräftig)", 3))
+    b_l = QPushButton(t("Sanft (0.25 / 0.30)")); b_l.clicked.connect(lambda: win._run_bxt(0.25, 0.0, 0.30, True, 2.0, "BlurX (Gentle)", 3))
+    b_s = QPushButton(t("Kräftig (0.65 / 0.75)")); b_s.clicked.connect(lambda: win._run_bxt(0.65, 0.0, 0.75, True, 2.0, "BlurX (Strong)", 3))
     row_p.addWidget(b_l); row_p.addWidget(b_s); g1l.addLayout(row_p)
     lay.addWidget(g1)
 
-    g2 = QGroupBox("Benutzerdefiniert"); f2 = QFormLayout(g2)
+    g2 = QGroupBox(t("Benutzerdefiniert")); f2 = QFormLayout(g2)
     win.sl_bxt_st = FloatSlider(0.0, 0.70, 0.50, 2)
     win.sl_bxt_ha = FloatSlider(-0.50, 0.50, 0.00, 2)
     win.sl_bxt_ns = FloatSlider(0.0, 1.00, 0.50, 2)
-    win.chk_bxt_auto = QCheckBox("Automatische PSF"); win.chk_bxt_auto.setChecked(True)
+    win.chk_bxt_auto = QCheckBox(t("Automatische PSF")); win.chk_bxt_auto.setChecked(True)
     win.sl_bxt_psf = FloatSlider(1.0, 8.0, 2.5, 1); win.sl_bxt_psf.setEnabled(False)
     win.chk_bxt_auto.toggled.connect(lambda a: win.sl_bxt_psf.setEnabled(not a))
     win.ed_bxt_extra = QLineEdit()
-    f2.addRow("Sterne schärfen:", win.sl_bxt_st); f2.addRow("Sternhalos (− / +):", win.sl_bxt_ha)
-    f2.addRow("Nicht-Sterne:", win.sl_bxt_ns); f2.addRow(win.chk_bxt_auto)
-    f2.addRow("PSF-Durchmesser:", win.sl_bxt_psf); f2.addRow("Zusatz-Flags:", win.ed_bxt_extra)
+    f2.addRow(t("Sterne schärfen:"), win.sl_bxt_st); f2.addRow(t("Sternhalos (− / +):"), win.sl_bxt_ha)
+    f2.addRow(t("Nicht-Sterne:"), win.sl_bxt_ns); f2.addRow(win.chk_bxt_auto)
+    f2.addRow(t("PSF-Durchmesser:"), win.sl_bxt_psf); f2.addRow(t("Zusatz-Flags:"), win.ed_bxt_extra)
 
     row_b = QHBoxLayout()
-    b_go = QPushButton("▶ BlurX starten"); b_go.setObjectName("PrimaryBtn")
+    b_go = QPushButton(t("▶ BlurX starten")); b_go.setObjectName("PrimaryBtn")
     b_go.clicked.connect(lambda: win._run_bxt(
         win.sl_bxt_st.value(), win.sl_bxt_ha.value(), win.sl_bxt_ns.value(),
-        win.chk_bxt_auto.isChecked(), win.sl_bxt_psf.value(), "BlurX (Manuell)", 3, win.ed_bxt_extra.text()))
-    b_def = QPushButton("↺ Standard"); b_def.clicked.connect(win._reset_bxt)
+        win.chk_bxt_auto.isChecked(), win.sl_bxt_psf.value(), "BlurX (Custom)", 3, win.ed_bxt_extra.text()))
+    b_def = QPushButton(t("↺ Standard")); b_def.clicked.connect(win._reset_bxt)
     row_b.addWidget(b_go, 1); row_b.addWidget(b_def); f2.addRow(row_b)
     lay.addWidget(g2); lay.addStretch(1)
     return w
@@ -211,44 +220,44 @@ def _page_4_bxt(win) -> QWidget:
 
 def _page_5_nxt(win) -> QWidget:
     w = QWidget(); lay = QVBoxLayout(w)
-    g1 = QGroupBox("NoiseXTerminator – Voreinstellungen"); g1l = QVBoxLayout(g1)
-    b_norm = QPushButton("Standard (Denoise 0.80)"); b_norm.setObjectName("PrimaryBtn")
+    g1 = QGroupBox(t("NoiseXTerminator – Voreinstellungen")); g1l = QVBoxLayout(g1)
+    b_norm = QPushButton(t("Standard (Denoise 0.80)")); b_norm.setObjectName("PrimaryBtn")
     b_norm.clicked.connect(lambda: win._run_nxt(0.80, 0.15, "NoiseX (Standard)", 4)); g1l.addWidget(b_norm)
     row_p = QHBoxLayout()
-    b_l = QPushButton("Sanft (0.60)"); b_l.clicked.connect(lambda: win._run_nxt(0.60, 0.20, "NoiseX (Sanft)", 4))
-    b_s = QPushButton("Kräftig (0.90)"); b_s.clicked.connect(lambda: win._run_nxt(0.90, 0.10, "NoiseX (Kräftig)", 4))
+    b_l = QPushButton(t("Sanft (0.60)")); b_l.clicked.connect(lambda: win._run_nxt(0.60, 0.20, "NoiseX (Gentle)", 4))
+    b_s = QPushButton(t("Kräftig (0.90)")); b_s.clicked.connect(lambda: win._run_nxt(0.90, 0.10, "NoiseX (Strong)", 4))
     row_p.addWidget(b_l); row_p.addWidget(b_s); g1l.addLayout(row_p)
     lay.addWidget(g1)
 
-    g2 = QGroupBox("Benutzerdefiniert"); f2 = QFormLayout(g2)
+    g2 = QGroupBox(t("Benutzerdefiniert")); f2 = QFormLayout(g2)
     win.sl_nxt_dn = FloatSlider(0.0, 1.0, 0.80, 2)
     win.sl_nxt_dt = FloatSlider(0.0, 1.0, 0.15, 2)
     win.ed_nxt_extra = QLineEdit()
-    f2.addRow("Denoise:", win.sl_nxt_dn); f2.addRow("Detail (falls unterstützt):", win.sl_nxt_dt)
-    f2.addRow("Zusatz-Flags:", win.ed_nxt_extra)
+    f2.addRow("Denoise:", win.sl_nxt_dn); f2.addRow(t("Detail (falls unterstützt):"), win.sl_nxt_dt)
+    f2.addRow(t("Zusatz-Flags:"), win.ed_nxt_extra)
 
     row_n = QHBoxLayout()
-    b_go = QPushButton("▶ NoiseX starten"); b_go.setObjectName("PrimaryBtn")
-    b_go.clicked.connect(lambda: win._run_nxt(win.sl_nxt_dn.value(), win.sl_nxt_dt.value(), "NoiseX (Manuell)", 4, win.ed_nxt_extra.text()))
-    b_def = QPushButton("↺ Standard"); b_def.clicked.connect(win._reset_nxt)
+    b_go = QPushButton(t("▶ NoiseX starten")); b_go.setObjectName("PrimaryBtn")
+    b_go.clicked.connect(lambda: win._run_nxt(win.sl_nxt_dn.value(), win.sl_nxt_dt.value(), "NoiseX (Custom)", 4, win.ed_nxt_extra.text()))
+    b_def = QPushButton(t("↺ Standard")); b_def.clicked.connect(win._reset_nxt)
     row_n.addWidget(b_go, 1); row_n.addWidget(b_def); f2.addRow(row_n)
 
-    b_chk = QPushButton("Verfügbare NXT-Flags im Protokoll anzeigen"); b_chk.clicked.connect(lambda: win._log_rc_flags("nxt"))
+    b_chk = QPushButton(t("Verfügbare NXT-Flags im Protokoll anzeigen")); b_chk.clicked.connect(lambda: win._log_rc_flags("nxt"))
     f2.addRow(b_chk); lay.addWidget(g2); lay.addStretch(1)
     return w
 
 
 def _page_6_sxt(win) -> QWidget:
     w = QWidget(); lay = QVBoxLayout(w)
-    g1 = QGroupBox("Lineare Sternentfernung"); gl = QVBoxLayout(g1)
-    info = QLabel("StarXTerminator läuft auf den <b>linearen 32-Bit-Daten</b> (vor dem Strecken).<br><br>"
-                  "• Der sternlose Nebel wird sauber getrennt gestreckt.<br>"
-                  "• Die echten linearen Sterne (<code>linear − sternlos</code>) werden automatisch für Schritt 9 gesichert.")
+    g1 = QGroupBox(t("Lineare Sternentfernung")); gl = QVBoxLayout(g1)
+    info = QLabel(t("StarXTerminator läuft auf den <b>linearen 32-Bit-Daten</b> (vor dem Strecken).<br><br>"
+                    "• Der sternlose Nebel wird sauber getrennt gestreckt.<br>"
+                    "• Die echten linearen Sterne (<code>linear − sternlos</code>) werden automatisch für Schritt 9 gesichert."))
     info.setWordWrap(True); gl.addWidget(info)
-    win.ed_sxt_extra = QLineEdit(); win.ed_sxt_extra.setPlaceholderText("Optionale sxt-Flags"); gl.addWidget(win.ed_sxt_extra)
-    b_sxt = QPushButton("▶ StarXTerminator (linear) starten"); b_sxt.setObjectName("GoldBtn"); b_sxt.clicked.connect(win._run_sxt_linear)
+    win.ed_sxt_extra = QLineEdit(); win.ed_sxt_extra.setPlaceholderText(t("Optionale sxt-Flags")); gl.addWidget(win.ed_sxt_extra)
+    b_sxt = QPushButton(t("▶ StarXTerminator (linear) starten")); b_sxt.setObjectName("GoldBtn"); b_sxt.clicked.connect(win._run_sxt_linear)
     gl.addWidget(b_sxt)
-    win.lbl_stars_status = QLabel("Noch keine linearen Sterne extrahiert."); win.lbl_stars_status.setStyleSheet("color: #a6aac2;")
+    win.lbl_stars_status = QLabel(t("Noch keine linearen Sterne extrahiert.")); win.lbl_stars_status.setStyleSheet("color: #a6aac2;")
     gl.addWidget(win.lbl_stars_status); lay.addWidget(g1); lay.addStretch(1)
     return w
 
@@ -257,66 +266,69 @@ def _page_7_stretch(win) -> QWidget:
     w = QWidget(); lay = QVBoxLayout(w)
 
     # HDR-Kernzähmung vor dem Strecken (für Orionnebel, Galaxien etc.)
-    g_hdr = QGroupBox("Kern zähmen (HDR vor dem Stretch)")
+    g_hdr = QGroupBox(t("Kern zähmen (HDR vor dem Stretch)"))
     fh = QFormLayout(g_hdr)
-    win.chk_hdr_live = QCheckBox("Live-Vorschau Kern-Zähmung (vor Stretch)")
+    win.chk_hdr_live = QCheckBox(t("Live-Vorschau Kern-Zähmung (vor Stretch)"))
     win.chk_hdr_live.setChecked(False)
     win.chk_hdr_live.toggled.connect(lambda _: win._on_hdr_toggled())
     fh.addRow(win.chk_hdr_live)
 
     win.sl_hdr_str = FloatSlider(0.0, 100.0, win.hdr_params.strength, 0)
     win.sl_hdr_str.valueChanged.connect(lambda v: win._set_hdr("strength", v))
-    fh.addRow("Kern-Zähmung (%):", win.sl_hdr_str)
+    fh.addRow(t("Kern-Zähmung (%):"), win.sl_hdr_str)
 
     win.sl_hdr_pct = FloatSlider(0.5, 25.0, win.hdr_params.core_pct, 1)
     win.sl_hdr_pct.valueChanged.connect(lambda v: win._set_hdr("core_pct", v))
-    fh.addRow("Anteil des Kerns (%):", win.sl_hdr_pct)
+    fh.addRow(t("Anteil des Kerns (%):"), win.sl_hdr_pct)
 
     win.sl_hdr_det = FloatSlider(0.0, 1.0, win.hdr_params.detail_preserve, 2)
     win.sl_hdr_det.valueChanged.connect(lambda v: win._set_hdr("detail_preserve", v))
-    fh.addRow("Detail-Erhalt im Kern:", win.sl_hdr_det)
+    fh.addRow(t("Detail-Erhalt im Kern:"), win.sl_hdr_det)
 
-    win.lbl_hdr_info = QLabel("Für helle Kerne (Orionnebel, Galaxien): holt Lichter vor dem Stretch herunter.")
+    win.lbl_hdr_info = QLabel(t("Für helle Kerne (Orionnebel, Galaxien): holt Lichter vor dem Stretch herunter."))
     win.lbl_hdr_info.setWordWrap(True)
     win.lbl_hdr_info.setStyleSheet("color: #ffd978; font-size: 9pt;")
     fh.addRow(win.lbl_hdr_info)
 
     row_hdr = QHBoxLayout()
-    b_hdr_ap = QPushButton("✔ Kern zähmen anwenden"); b_hdr_ap.setObjectName("GreenBtn")
+    b_hdr_ap = QPushButton(t("✔ Kern zähmen anwenden")); b_hdr_ap.setObjectName("GreenBtn")
     b_hdr_ap.clicked.connect(win._apply_hdr_core)
-    b_hdr_def = QPushButton("↺ Standard"); b_hdr_def.clicked.connect(win._reset_hdr)
+    b_hdr_def = QPushButton(t("↺ Standard")); b_hdr_def.clicked.connect(win._reset_hdr)
     row_hdr.addWidget(b_hdr_ap, 1); row_hdr.addWidget(b_hdr_def)
     fh.addRow(row_hdr)
     lay.addWidget(g_hdr)
 
-    # 6er Stretch-Vergleich (mit Kernschutz!)
-    g_gal = QGroupBox("Visuelle 6er Stretch-Auswahl (empfohlen)"); g_gall = QVBoxLayout(g_gal)
-    b_gal = QPushButton("⊞ 6er Stretch-Vergleich öffnen (mit Kernschutz)")
+    # 6er Stretch-Vergleich (HMS & Statistical Stretch umschaltbar)
+    g_gal = QGroupBox(t("Visuelle 6er Stretch-Auswahl (empfohlen)")); g_gall = QVBoxLayout(g_gal)
+    b_gal = QPushButton(t("⊞ 6er Stretch-Vergleich öffnen (HMS & Statistical)"))
     b_gal.setObjectName("GoldBtn")
     b_gal.clicked.connect(win._open_stretch_gallery)
     g_gall.addWidget(b_gal)
-    lbl_g = QLabel("Zeigt 6 Stretch-Varianten nebeneinander im rechten Fenster. Ein Klick wendet den gewünschten Stretch an – helle Nebelkerne bleiben vor dem Ausbrennen geschützt.")
+    lbl_g = QLabel(t("Zeigt 6 Varianten nebeneinander – oben im Vergleichsfenster umschaltbar zwischen VeraLux HMS und Statistical Stretch (SAS)."))
     lbl_g.setWordWrap(True); lbl_g.setStyleSheet("color: #9ea3be; font-size: 9pt;")
     g_gall.addWidget(lbl_g)
     lay.addWidget(g_gal)
 
-    # Manuelles Feintuning mit VeraLux HMS v1.5.2
-    g1 = QGroupBox("Manuell: VeraLux HyperMetric Stretch v1.5.2"); f = QFormLayout(g1)
-    win.chk_hms_live = QCheckBox("Live-Vorschau aktiv (Leertaste = Vorher)"); win.chk_hms_live.setChecked(True)
+    # Manuelles Feintuning: VeraLux HMS & Statistical Stretch (SAS Pro)
+    win.stretch_tabs = QTabWidget()
+
+    # Tab 0: VeraLux HMS v1.5.2
+    t_hms = QWidget(); f = QFormLayout(t_hms)
+    win.chk_hms_live = QCheckBox(t("Live-Vorschau aktiv (Leertaste = Vorher)")); win.chk_hms_live.setChecked(True)
     win.chk_hms_live.toggled.connect(lambda _: win._live_timer.start()); f.addRow(win.chk_hms_live)
 
     win.cb_hms_mode = QComboBox(); win.cb_hms_mode.addItems(["Ready-to-Use (Aesthetic)", "Scientific (Preserve)"])
-    win.cb_hms_mode.currentIndexChanged.connect(win._on_hms_mode); f.addRow("Modus:", win.cb_hms_mode)
+    win.cb_hms_mode.currentIndexChanged.connect(win._on_hms_mode); f.addRow(t("Modus:"), win.cb_hms_mode)
 
     win.cb_hms_prof = QComboBox(); win.cb_hms_prof.addItems(list(SENSOR_PROFILES.keys())); win.cb_hms_prof.setCurrentText(DEFAULT_PROFILE)
-    win.cb_hms_prof.currentTextChanged.connect(lambda v: win._set_hms("profile", v)); f.addRow("Sensor-Profil:", win.cb_hms_prof)
+    win.cb_hms_prof.currentTextChanged.connect(lambda v: win._set_hms("profile", v)); f.addRow(t("Sensor-Profil:"), win.cb_hms_prof)
 
     win.sl_hms_bg = FloatSlider(0.05, 0.50, win.hms_params.target_bg, 2); win.sl_hms_bg.valueChanged.connect(lambda v: win._set_hms("target_bg", v))
-    f.addRow("Ziel-Hintergrund:", win.sl_hms_bg)
-    win.chk_hms_ad = QCheckBox("Adaptive Anchor (empfohlen)"); win.chk_hms_ad.setChecked(True)
+    f.addRow(t("Ziel-Hintergrund:"), win.sl_hms_bg)
+    win.chk_hms_ad = QCheckBox(t("Adaptive Anchor (empfohlen)")); win.chk_hms_ad.setChecked(True)
     win.chk_hms_ad.toggled.connect(lambda v: win._set_hms("adaptive_anchor", v)); f.addRow(win.chk_hms_ad)
 
-    b_solve = QPushButton("⚡ Optimalen Log D berechnen"); b_solve.clicked.connect(win._hms_auto_calc)
+    b_solve = QPushButton(t("⚡ Optimalen Log D berechnen")); b_solve.clicked.connect(win._hms_auto_calc)
     f.addRow(b_solve)
 
     win.sl_hms_d = FloatSlider(0.0, 7.0, win.hms_params.log_d, 2); win.sl_hms_d.valueChanged.connect(lambda v: win._set_hms("log_d", v))
@@ -324,10 +336,10 @@ def _page_7_stretch(win) -> QWidget:
     win.sl_hms_b = FloatSlider(0.1, 15.0, win.hms_params.protect_b, 2); win.sl_hms_b.valueChanged.connect(lambda v: win._set_hms("protect_b", v))
     f.addRow("Protect b:", win.sl_hms_b)
     win.sl_hms_cv = FloatSlider(1.0, 10.0, win.hms_params.convergence_power, 1); win.sl_hms_cv.valueChanged.connect(lambda v: win._set_hms("convergence_power", v))
-    f.addRow("Lichter-Konvergenz:", win.sl_hms_cv)
+    f.addRow(t("Lichter-Konvergenz:"), win.sl_hms_cv)
 
     win.hms_rtu_box = QWidget(); rl = QVBoxLayout(win.hms_rtu_box); rl.setContentsMargins(0, 0, 0, 0)
-    win.lbl_hms_st = QLabel("Farbstrategie: Ausgewogen (0)")
+    win.lbl_hms_st = QLabel(t("Farbstrategie: Ausgewogen (0)"))
     win.sl_hms_st = QSlider(Qt.Horizontal); win.sl_hms_st.setRange(-100, 100); win.sl_hms_st.setFocusPolicy(Qt.NoFocus)
     win.sl_hms_st.valueChanged.connect(win._on_hms_strat)
     rl.addWidget(win.lbl_hms_st); rl.addWidget(win.sl_hms_st); f.addRow(win.hms_rtu_box)
@@ -340,10 +352,91 @@ def _page_7_stretch(win) -> QWidget:
     win.hms_sci_box.setVisible(False); f.addRow(win.hms_sci_box)
 
     row_hb = QHBoxLayout()
-    b_apply = QPushButton("✔ HMS Stretch anwenden"); b_apply.setObjectName("GreenBtn"); b_apply.clicked.connect(win._apply_hms_full)
-    b_def = QPushButton("↺ Standard"); b_def.clicked.connect(win._reset_hms)
+    b_apply = QPushButton(t("✔ HMS Stretch anwenden")); b_apply.setObjectName("GreenBtn"); b_apply.clicked.connect(win._apply_hms_full)
+    b_def = QPushButton(t("↺ Standard")); b_def.clicked.connect(win._reset_hms)
     row_hb.addWidget(b_apply, 1); row_hb.addWidget(b_def); f.addRow(row_hb)
-    lay.addWidget(g1); lay.addStretch(1)
+    win.stretch_tabs.addTab(t_hms, "VeraLux HMS")
+
+    # Tab 1: Statistical Stretch (Seti Astro v3.1.3)
+    t_sas = QWidget(); fs = QFormLayout(t_sas)
+    win.chk_sas_live = QCheckBox(t("Live-Vorschau aktiv (Leertaste = Vorher)")); win.chk_sas_live.setChecked(True)
+    win.chk_sas_live.toggled.connect(lambda _: win._live_timer.start()); fs.addRow(win.chk_sas_live)
+
+    win.sl_sas_med = FloatSlider(0.05, 0.50, win.sas_params.target_median, 2)
+    win.sl_sas_med.valueChanged.connect(lambda v: win._set_sas("target_median", v))
+    fs.addRow(t("Ziel-Median:"), win.sl_sas_med)
+
+    win.sl_sas_sig = FloatSlider(1.00, 6.00, win.sas_params.blackpoint_sigma, 2)
+    win.sl_sas_sig.valueChanged.connect(lambda v: win._set_sas("blackpoint_sigma", v))
+    fs.addRow(t("Schwarzpunkt (σ):"), win.sl_sas_sig)
+
+    win.chk_sas_noclip = QCheckBox(t("Kein Schwarzpunkt-Clipping"))
+    win.chk_sas_noclip.setChecked(win.sas_params.no_black_clip)
+    win.chk_sas_noclip.toggled.connect(lambda v: (win.sl_sas_sig.setEnabled(not v), win._set_sas("no_black_clip", v)))
+    fs.addRow(win.chk_sas_noclip)
+
+    win.chk_sas_linked = QCheckBox(t("Farbkanäle verbunden (Linked)"))
+    win.chk_sas_linked.setChecked(win.sas_params.linked)
+    win.chk_sas_linked.toggled.connect(lambda v: win._set_sas("linked", v))
+    fs.addRow(win.chk_sas_linked)
+
+    win.chk_sas_luma = QCheckBox(t("Luminance-Only Blend (farbtreu)"))
+    win.chk_sas_luma.setChecked(win.sas_params.luma_only)
+    win.chk_sas_luma.toggled.connect(lambda v: (
+        win.sl_sas_lblend.setEnabled(v), win.cb_sas_lmode.setEnabled(v),
+        win.chk_sas_linked.setEnabled(not v), win._set_sas("luma_only", v)
+    ))
+    fs.addRow(win.chk_sas_luma)
+    win.chk_sas_linked.setEnabled(not win.sas_params.luma_only)
+
+    win.sl_sas_lblend = FloatSlider(0.0, 1.0, win.sas_params.luma_blend, 2)
+    win.sl_sas_lblend.setEnabled(win.sas_params.luma_only)
+    win.sl_sas_lblend.valueChanged.connect(lambda v: win._set_sas("luma_blend", v))
+    fs.addRow(t("Luma-Anteil:"), win.sl_sas_lblend)
+
+    win.cb_sas_lmode = QComboBox(); win.cb_sas_lmode.addItems(["rec709", "rec601", "rec2020", "cie1931", "average"])
+    win.cb_sas_lmode.setCurrentText(win.sas_params.luma_mode)
+    win.cb_sas_lmode.setEnabled(win.sas_params.luma_only)
+    win.cb_sas_lmode.currentTextChanged.connect(lambda v: win._set_sas("luma_mode", v))
+    fs.addRow(t("Luma-Profil:"), win.cb_sas_lmode)
+
+    win.chk_sas_hdr = QCheckBox(t("HDR Highlight Compress (Kernschutz)"))
+    win.chk_sas_hdr.setChecked(win.sas_params.hdr_compress)
+    win.chk_sas_hdr.toggled.connect(lambda v: (
+        win.sl_sas_hdr_amt.setEnabled(v), win.sl_sas_hdr_knee.setEnabled(v),
+        win._set_sas("hdr_compress", v)
+    ))
+    fs.addRow(win.chk_sas_hdr)
+
+    win.sl_sas_hdr_amt = FloatSlider(0.0, 1.0, win.sas_params.hdr_amount, 2)
+    win.sl_sas_hdr_amt.setEnabled(win.sas_params.hdr_compress)
+    win.sl_sas_hdr_amt.valueChanged.connect(lambda v: win._set_sas("hdr_amount", v))
+    fs.addRow(t("HDR Stärke:"), win.sl_sas_hdr_amt)
+
+    win.sl_sas_hdr_knee = FloatSlider(0.10, 0.95, win.sas_params.hdr_knee, 2)
+    win.sl_sas_hdr_knee.setEnabled(win.sas_params.hdr_compress)
+    win.sl_sas_hdr_knee.valueChanged.connect(lambda v: win._set_sas("hdr_knee", v))
+    fs.addRow("HDR Knee:", win.sl_sas_hdr_knee)
+
+    win.chk_sas_crv = QCheckBox("Curves Boost")
+    win.chk_sas_crv.setChecked(win.sas_params.apply_curves)
+    win.chk_sas_crv.toggled.connect(lambda v: (win.sl_sas_crv.setEnabled(v), win._set_sas("apply_curves", v)))
+    fs.addRow(win.chk_sas_crv)
+
+    win.sl_sas_crv = FloatSlider(0.0, 0.60, win.sas_params.curves_boost, 2)
+    win.sl_sas_crv.setEnabled(win.sas_params.apply_curves)
+    win.sl_sas_crv.valueChanged.connect(lambda v: win._set_sas("curves_boost", v))
+    fs.addRow(t("Curves Stärke:"), win.sl_sas_crv)
+
+    row_sb = QHBoxLayout()
+    b_sas_ap = QPushButton(t("✔ Statistical Stretch anwenden")); b_sas_ap.setObjectName("GreenBtn"); b_sas_ap.clicked.connect(win._apply_sas_full)
+    b_sas_def = QPushButton(t("↺ Standard")); b_sas_def.clicked.connect(win._reset_sas)
+    row_sb.addWidget(b_sas_ap, 1); row_sb.addWidget(b_sas_def); fs.addRow(row_sb)
+    win.stretch_tabs.addTab(t_sas, "Statistical (SAS)")
+
+    win.stretch_tabs.currentChanged.connect(lambda _: win.refresh_view())
+    lay.addWidget(win.stretch_tabs)
+    lay.addStretch(1)
     return w
 
 
@@ -353,85 +446,86 @@ def _page_8_polish(win) -> QWidget:
 
     # Tab 1: Paletten
     t_pal = QWidget(); fp = QFormLayout(t_pal)
-    win.chk_nbn_live = QCheckBox("Live-Vorschau aktiv"); win.chk_nbn_live.toggled.connect(lambda _: win._live_timer.start())
+    win.chk_nbn_live = QCheckBox(t("Live-Vorschau aktiv")); win.chk_nbn_live.toggled.connect(lambda _: win._live_timer.start())
     fp.addRow(win.chk_nbn_live)
     win.cb_nbn_pal = QComboBox(); win.cb_nbn_pal.addItems(NBN_PALETTES); win.cb_nbn_pal.currentTextChanged.connect(lambda v: win._set_nbn("palette", v))
     fp.addRow("Palette:", win.cb_nbn_pal)
 
     row_qp = QHBoxLayout()
-    b_q1 = QPushButton("Dualband → Hubble (Weich)"); b_q1.setObjectName("GoldBtn")
-    # Bewährte weiche HOO/Mode1-Basis ohne SCNR → samtiger Blau→Kupfer-Übergang!
-    b_q1.clicked.connect(lambda: win._quick_nbn("HOO (Ha / OIII)", scnr=0.0, oiii=1.40, sii=1.00, blend=0.60, shadow=0.85, hl=1.15))
+    b_q1 = QPushButton(t("Dualband → Hubble (Weich)")); b_q1.setObjectName("GoldBtn")
+    b_q1.clicked.connect(lambda: win._quick_nbn("HOO (Ha / OIII)", scnr=0.0, oiii=1.40, sii=1.00, blend=0.60, shadow=0.30, hl=1.15))
     b_q2 = QPushButton("Draco SHO → Hubble")
-    b_q2.clicked.connect(lambda: win._quick_nbn("SHO (Hubble-Palette)", scnr=0.80, oiii=1.30, sii=1.20, blend=0.60, shadow=0.50, hl=1.10))
+    b_q2.clicked.connect(lambda: win._quick_nbn("SHO (Hubble-Palette)", scnr=0.80, oiii=1.30, sii=1.20, blend=0.60, shadow=0.30, hl=1.10))
     row_qp.addWidget(b_q1); row_qp.addWidget(b_q2); fp.addRow(row_qp)
 
     win.cb_nbn_mode = QComboBox(); win.cb_nbn_mode.addItems(NBN_MODES); win.cb_nbn_mode.currentTextChanged.connect(lambda v: win._set_nbn("blend_mode", v))
-    fp.addRow("Grün-Mischmodus:", win.cb_nbn_mode)
-    win.sl_nbn_blend = FloatSlider(0.0, 1.0, win.nbn_params.blend_amount, 2); win.sl_nbn_blend.valueChanged.connect(lambda v: win._set_nbn("blend_amount", v)); fp.addRow("Mischanteil:", win.sl_nbn_blend)
-    win.sl_nbn_oiii = FloatSlider(0.25, 4.0, win.nbn_params.oiii_boost, 2); win.sl_nbn_oiii.valueChanged.connect(lambda v: win._set_nbn("oiii_boost", v)); fp.addRow("OIII-Anhebung:", win.sl_nbn_oiii)
-    win.sl_nbn_sii = FloatSlider(0.25, 4.0, win.nbn_params.sii_boost, 2); win.sl_nbn_sii.valueChanged.connect(lambda v: win._set_nbn("sii_boost", v)); fp.addRow("SII-Anhebung:", win.sl_nbn_sii)
-    win.sl_nbn_scnr = FloatSlider(0.0, 1.0, win.nbn_params.scnr, 2); win.sl_nbn_scnr.valueChanged.connect(lambda v: win._set_nbn("scnr", v)); fp.addRow("SCNR (Grün):", win.sl_nbn_scnr)
-    win.sl_nbn_sh = FloatSlider(0.0, 1.0, win.nbn_params.shadow_point, 2); win.sl_nbn_sh.valueChanged.connect(lambda v: win._set_nbn("shadow_point", v)); fp.addRow("Schattenpunkt:", win.sl_nbn_sh)
-    win.sl_nbn_hl = FloatSlider(0.5, 4.0, win.nbn_params.highlight_reduction, 2); win.sl_nbn_hl.valueChanged.connect(lambda v: win._set_nbn("highlight_reduction", v)); fp.addRow("Lichter dämpfen:", win.sl_nbn_hl)
-    win.sl_nbn_br = FloatSlider(0.5, 4.0, win.nbn_params.brightness, 2); win.sl_nbn_br.valueChanged.connect(lambda v: win._set_nbn("brightness", v)); fp.addRow("Helligkeit:", win.sl_nbn_br)
-    win.cb_nbn_lt = QComboBox(); win.cb_nbn_lt.addItems(NBN_LIGHTNESS); win.cb_nbn_lt.currentTextChanged.connect(lambda v: win._set_nbn("lightness", v)); fp.addRow("Luminanz:", win.cb_nbn_lt)
+    fp.addRow(t("Grün-Mischmodus:"), win.cb_nbn_mode)
+    win.sl_nbn_blend = FloatSlider(0.0, 1.0, win.nbn_params.blend_amount, 2); win.sl_nbn_blend.valueChanged.connect(lambda v: win._set_nbn("blend_amount", v)); fp.addRow(t("Mischanteil:"), win.sl_nbn_blend)
+    win.sl_nbn_oiii = FloatSlider(0.25, 4.0, win.nbn_params.oiii_boost, 2); win.sl_nbn_oiii.valueChanged.connect(lambda v: win._set_nbn("oiii_boost", v)); fp.addRow(t("OIII-Anhebung:"), win.sl_nbn_oiii)
+    win.sl_nbn_sii = FloatSlider(0.25, 4.0, win.nbn_params.sii_boost, 2); win.sl_nbn_sii.valueChanged.connect(lambda v: win._set_nbn("sii_boost", v)); fp.addRow(t("SII-Anhebung:"), win.sl_nbn_sii)
+    win.sl_nbn_scnr = FloatSlider(0.0, 1.0, win.nbn_params.scnr, 2); win.sl_nbn_scnr.valueChanged.connect(lambda v: win._set_nbn("scnr", v)); fp.addRow(t("SCNR (Grün):"), win.sl_nbn_scnr)
+    win.sl_nbn_sh = FloatSlider(0.0, 1.0, win.nbn_params.shadow_point, 2); win.sl_nbn_sh.valueChanged.connect(lambda v: win._set_nbn("shadow_point", v)); fp.addRow(t("Schattenpunkt:"), win.sl_nbn_sh)
+    win.sl_nbn_hl = FloatSlider(0.5, 4.0, win.nbn_params.highlight_reduction, 2); win.sl_nbn_hl.valueChanged.connect(lambda v: win._set_nbn("highlight_reduction", v)); fp.addRow(t("Lichter dämpfen:"), win.sl_nbn_hl)
+    win.sl_nbn_br = FloatSlider(0.5, 4.0, win.nbn_params.brightness, 2); win.sl_nbn_br.valueChanged.connect(lambda v: win._set_nbn("brightness", v)); fp.addRow(t("Helligkeit:"), win.sl_nbn_br)
+    win.cb_nbn_lt = QComboBox(); win.cb_nbn_lt.addItems(NBN_LIGHTNESS); win.cb_nbn_lt.currentTextChanged.connect(lambda v: win._set_nbn("lightness", v)); fp.addRow(t("Luminanz:"), win.cb_nbn_lt)
 
     row_nb = QHBoxLayout()
-    b_ap_nbn = QPushButton("✔ Palette anwenden"); b_ap_nbn.setObjectName("GreenBtn"); b_ap_nbn.clicked.connect(win._apply_nbn_full)
-    b_nb_def = QPushButton("↺ Standard"); b_nb_def.clicked.connect(win._reset_nbn)
+    b_ap_nbn = QPushButton(t("✔ Palette anwenden")); b_ap_nbn.setObjectName("GreenBtn"); b_ap_nbn.clicked.connect(win._apply_nbn_full)
+    b_nb_def = QPushButton(t("↺ Standard")); b_nb_def.clicked.connect(win._reset_nbn)
     row_nb.addWidget(b_ap_nbn, 1); row_nb.addWidget(b_nb_def); fp.addRow(row_nb)
-    win.polish_tabs.addTab(t_pal, "Paletten")
+    win.polish_tabs.addTab(t_pal, t("Paletten"))
 
     # Tab 2: Feinschliff
     t_pol = QWidget(); lp = QVBoxLayout(t_pol)
-    gp1 = QGroupBox("Hintergrund && Balance"); gp1l = QVBoxLayout(gp1)
+    gp1 = QGroupBox(t("Hintergrund && Balance")); gp1l = QVBoxLayout(gp1)
     r_bal = QHBoxLayout()
-    b_acb = QPushButton("Hintergrund neutralisieren"); b_acb.setObjectName("GoldBtn")
-    b_acb.clicked.connect(lambda: win._apply_polish("Hintergrund neutralisieren", lambda im, s: auto_color_balance(im)))
-    b_scnr = QPushButton("Grünrauschen (SCNR)")
-    b_scnr.clicked.connect(lambda: win._apply_polish("Grünrauschen entfernen (SCNR)", lambda im, s: remove_green_scnr(im, min(1.0, s * 2.0))))
+    b_acb = QPushButton(t("Hintergrund neutralisieren")); b_acb.setObjectName("GoldBtn")
+    b_acb.clicked.connect(lambda: win._apply_polish(t("Hintergrund neutralisieren"), lambda im, s: auto_color_balance(im)))
+    b_scnr = QPushButton(t("Grünrauschen (SCNR)"))
+    b_scnr.clicked.connect(lambda: win._apply_polish(t("Grünrauschen (SCNR)"), lambda im, s: remove_green_scnr(im, min(1.0, s * 2.0))))
     r_bal.addWidget(b_acb); r_bal.addWidget(b_scnr); gp1l.addLayout(r_bal)
 
     r_sky = QHBoxLayout()
-    b_dk = QPushButton("Himmel abdunkeln"); b_dk.setObjectName("PrimaryBtn")
-    b_dk.clicked.connect(lambda: win._apply_polish("Himmel abdunkeln", lambda im, s: adjust_sky(im, True, s)))
-    b_lt = QPushButton("Himmel aufhellen"); b_lt.setObjectName("PrimaryBtn")
-    b_lt.clicked.connect(lambda: win._apply_polish("Himmel aufhellen", lambda im, s: adjust_sky(im, False, s)))
+    b_dk = QPushButton(t("Himmel abdunkeln")); b_dk.setObjectName("PrimaryBtn")
+    b_dk.clicked.connect(lambda: win._apply_polish(t("Himmel abdunkeln"), lambda im, s: adjust_sky(im, True, s)))
+    b_lt = QPushButton(t("Himmel aufhellen")); b_lt.setObjectName("PrimaryBtn")
+    b_lt.clicked.connect(lambda: win._apply_polish(t("Himmel aufhellen"), lambda im, s: adjust_sky(im, False, s)))
     r_sky.addWidget(b_dk); r_sky.addWidget(b_lt); gp1l.addLayout(r_sky)
     lp.addWidget(gp1)
 
-    gp2 = QGroupBox("Farbe && Struktur (stapelbar)"); gp2l = QVBoxLayout(gp2)
+    gp2 = QGroupBox(t("Farbe && Struktur (stapelbar)")); gp2l = QVBoxLayout(gp2)
     win.sl_pol_str = FloatSlider(0.10, 1.50, 0.20, 2)
     r_st = QHBoxLayout()
-    r_st.addWidget(QLabel("Stärke:"))
+    r_st.addWidget(QLabel(t("Stärke:")))
     r_st.addWidget(win.sl_pol_str, 1)
-    b_pdef = QPushButton("↺"); b_pdef.setFixedWidth(34); b_pdef.setToolTip("Stärke auf Standard (0,20)")
+    b_pdef = QPushButton("↺"); b_pdef.setFixedWidth(34); b_pdef.setToolTip(t("Stärke auf Standard (0,20)"))
     b_pdef.clicked.connect(lambda: win.sl_pol_str.setValue(0.20))
     r_st.addWidget(b_pdef)
     gp2l.addLayout(r_st)
 
     r_mp = QHBoxLayout()
-    b_ms = QPushButton("Maskierte Sättigung"); b_ms.setObjectName("PrimaryBtn")
-    b_ms.clicked.connect(lambda: win._apply_polish("Maskierte Sättigung", lambda im, s: masked_saturation(im, 0.55 * s)))
-    b_pop = QPushButton("Lokaler Kontrast"); b_pop.setObjectName("PrimaryBtn")
-    b_pop.clicked.connect(lambda: win._apply_polish("Lokaler Kontrast", lambda im, s: make_it_pop(im, 0.45 * s)))
+    b_ms = QPushButton(t("Maskierte Sättigung")); b_ms.setObjectName("PrimaryBtn")
+    b_ms.clicked.connect(lambda: win._apply_polish(t("Maskierte Sättigung"), lambda im, s: masked_saturation(im, 0.55 * s)))
+    b_pop = QPushButton(t("Lokaler Kontrast")); b_pop.setObjectName("PrimaryBtn")
+    b_pop.clicked.connect(lambda: win._apply_polish(t("Lokaler Kontrast"), lambda im, s: make_it_pop(im, 0.45 * s)))
     r_mp.addWidget(b_ms); r_mp.addWidget(b_pop); gp2l.addLayout(r_mp)
     lp.addWidget(gp2)
 
-    gp3 = QGroupBox("Farbverschiebungen (stapelbar)"); gp3l = QVBoxLayout(gp3)
-    for btn_txt, log_lbl, key in (
-        ("Gold- && Kupfertöne (Gelb → Kupfer)", "Gold- & Kupfertöne", "Yellow to Copper & Gold"),
-        ("OIII-Betonung (Blau → Türkis)", "OIII-Betonung (Blau → Türkis)", "Blue to Teal"),
-        ("Kontrast && Farb-Tiefe", "Kontrast & Farb-Tiefe", "Dynamic Pop"),
-        ("Wärmere Farbbalance", "Wärmere Farbbalance", "Add Warmth"),
-        ("Kühlere Farbbalance", "Kühlere Farbbalance", "Cool Down"),
+    gp3 = QGroupBox(t("Farbverschiebungen (stapelbar)")); gp3l = QVBoxLayout(gp3)
+    for btn_txt, key in (
+        ("Gold- && Kupfertöne (Gelb → Kupfer)", "Yellow to Copper & Gold"),
+        ("OIII-Betonung (Blau → Türkis)", "Blue to Teal"),
+        ("Kontrast && Farb-Tiefe", "Dynamic Pop"),
+        ("Wärmere Farbbalance", "Add Warmth"),
+        ("Kühlere Farbbalance", "Cool Down"),
     ):
-        b = QPushButton(btn_txt)
-        b.clicked.connect(lambda _, lb=log_lbl, pk=key: win._apply_polish(lb, lambda im, s, p=pk: apply_color_preset(im, p, s)))
+        txt_tr = t(btn_txt)
+        log_tr = txt_tr.replace("&&", "&")
+        b = QPushButton(txt_tr)
+        b.clicked.connect(lambda _, lb=log_tr, pk=key: win._apply_polish(lb, lambda im, s, p=pk: apply_color_preset(im, p, s)))
         gp3l.addWidget(b)
     lp.addWidget(gp3); lp.addStretch(1)
-    win.polish_tabs.addTab(t_pol, "Feinschliff")
+    win.polish_tabs.addTab(t_pol, t("Feinschliff"))
 
     # Tab 3: VeraLux Curves
     t_cv = QWidget(); lcv = QVBoxLayout(t_cv)
@@ -452,8 +546,8 @@ def _page_8_polish(win) -> QWidget:
     lcv.addWidget(win.lbl_cv_clip)
 
     r_rng = QHBoxLayout()
-    win.chk_cv_rng = QCheckBox("Luminanz-Range"); win.chk_cv_rng.toggled.connect(win._cv_on_range_toggle)
-    win.chk_cv_msk = QCheckBox("Maske zeigen"); win.chk_cv_msk.setEnabled(False); win.chk_cv_msk.toggled.connect(win._cv_on_show_mask)
+    win.chk_cv_rng = QCheckBox(t("Luminanz-Range")); win.chk_cv_rng.toggled.connect(win._cv_on_range_toggle)
+    win.chk_cv_msk = QCheckBox(t("Maske zeigen")); win.chk_cv_msk.setEnabled(False); win.chk_cv_msk.toggled.connect(win._cv_on_show_mask)
     r_rng.addWidget(win.chk_cv_rng); r_rng.addWidget(win.chk_cv_msk); lcv.addLayout(r_rng)
 
     f_r = QFormLayout()
@@ -465,29 +559,73 @@ def _page_8_polish(win) -> QWidget:
     lcv.addLayout(f_r)
 
     r_cvb = QHBoxLayout()
-    b_cv_res = QPushButton("↺ Standard"); b_cv_res.clicked.connect(win._cv_reset_all)
-    b_cv_ap = QPushButton("✔ Kurven anwenden"); b_cv_ap.setObjectName("GreenBtn"); b_cv_ap.clicked.connect(win._cv_apply_full)
+    b_cv_res = QPushButton(t("↺ Standard")); b_cv_res.clicked.connect(win._cv_reset_all)
+    b_cv_ap = QPushButton(t("✔ Kurven anwenden")); b_cv_ap.setObjectName("GreenBtn"); b_cv_ap.clicked.connect(win._cv_apply_full)
     r_cvb.addWidget(b_cv_ap, 1); r_cvb.addWidget(b_cv_res); lcv.addLayout(r_cvb)
-    win.polish_tabs.addTab(t_cv, "Kurven")
+    win.polish_tabs.addTab(t_cv, t("Kurven"))
 
-    # Tab 4: BlurX / NoiseX im Feinschliff
+    # Tab 4: VeraLux Revela (À Trous Wavelets)
+    t_rev = QWidget(); lrev = QVBoxLayout(t_rev)
+    gr1 = QGroupBox(t("VeraLux Revela v1.0.2 (Wavelet-Details)")); fr1 = QFormLayout(gr1)
+    win.chk_rev_live = QCheckBox(t("Live-Vorschau aktiv (Leertaste = Vorher)"))
+    win.chk_rev_live.setChecked(True)
+    win.chk_rev_live.toggled.connect(lambda _: win._live_timer.start())
+    fr1.addRow(win.chk_rev_live)
+
+    win.sl_rev_tex = FloatSlider(0.0, 1.0, win.rev_params.texture, 2)
+    win.sl_rev_tex.valueChanged.connect(lambda v: win._set_rev("texture", v))
+    fr1.addRow(t("Textur (Mikro-Kontrast):"), win.sl_rev_tex)
+
+    win.sl_rev_str = FloatSlider(0.0, 1.0, win.rev_params.structure, 2)
+    win.sl_rev_str.valueChanged.connect(lambda v: win._set_rev("structure", v))
+    fr1.addRow(t("Struktur (3D-Volumen):"), win.sl_rev_str)
+    lrev.addWidget(gr1)
+
+    gr2 = QGroupBox(t("Schutz (Noise Gate && Sterne)")); fr2 = QFormLayout(gr2)
+    win.sl_rev_shad = FloatSlider(0.0, 100.0, win.rev_params.shadow_authority, 0)
+    win.sl_rev_shad.valueChanged.connect(lambda v: win._set_rev("shadow_authority", v))
+    fr2.addRow("Shadow Authority:", win.sl_rev_shad)
+
+    win.chk_rev_mask = QCheckBox(t("Schutzmaske anzeigen (Weiß = aktiv, Schwarz = geschützt)"))
+    win.chk_rev_mask.toggled.connect(lambda _: win._live_timer.start())
+    fr2.addRow(win.chk_rev_mask)
+
+    win.chk_rev_star = QCheckBox(t("Sterne isolieren (keine dunklen Ringe)"))
+    win.chk_rev_star.setChecked(win.rev_params.isolate_stars)
+    win.chk_rev_star.toggled.connect(lambda v: win._set_rev("isolate_stars", v))
+    fr2.addRow(win.chk_rev_star)
+
+    lbl_rev = QLabel(t("Tipp: Maske einschalten und Shadow Authority so einstellen, bis der Hintergrund schwarz bleibt."))
+    lbl_rev.setWordWrap(True); lbl_rev.setStyleSheet("color: #9ea3be; font-size: 9pt;")
+    fr2.addRow(lbl_rev)
+
+    r_rev = QHBoxLayout()
+    b_rev_ap = QPushButton(t("✔ Revela anwenden")); b_rev_ap.setObjectName("GreenBtn")
+    b_rev_ap.clicked.connect(win._apply_rev_full)
+    b_rev_res = QPushButton(t("↺ Standard")); b_rev_res.clicked.connect(win._reset_rev)
+    r_rev.addWidget(b_rev_ap, 1); r_rev.addWidget(b_rev_res)
+    fr2.addRow(r_rev)
+    lrev.addWidget(gr2); lrev.addStretch(1)
+    win.polish_tabs.addTab(t_rev, "Revela")
+
+    # Tab 5: BlurX / NoiseX im Feinschliff
     t_rc = QWidget(); lrc = QVBoxLayout(t_rc)
-    gn = QGroupBox("NoiseXTerminator (Nach-Entrauschen)"); fn = QFormLayout(gn)
+    gn = QGroupBox(t("NoiseXTerminator (Nach-Entrauschen)")); fn = QFormLayout(gn)
     win.sl_p_nxt_dn = FloatSlider(0.0, 1.0, 0.55, 2)
     win.sl_p_nxt_dt = FloatSlider(0.0, 1.0, 0.15, 2)
-    fn.addRow("Denoise:", win.sl_p_nxt_dn); fn.addRow("Detail (falls unterstützt):", win.sl_p_nxt_dt)
+    fn.addRow("Denoise:", win.sl_p_nxt_dn); fn.addRow(t("Detail (falls unterstützt):"), win.sl_p_nxt_dt)
     r_np = QHBoxLayout()
-    b_nl = QPushButton("Sanft (0.40)"); b_nl.clicked.connect(lambda: win._run_nxt(0.40, 0.15, "Feinschliff NoiseX (0.40)", 7))
-    b_nm = QPushButton("Mittel (0.65)"); b_nm.setObjectName("PrimaryBtn"); b_nm.clicked.connect(lambda: win._run_nxt(0.65, 0.15, "Feinschliff NoiseX (0.65)", 7))
+    b_nl = QPushButton(t("Sanft (0.40)")); b_nl.clicked.connect(lambda: win._run_nxt(0.40, 0.15, "Polish NoiseX (0.40)", 7))
+    b_nm = QPushButton(t("Mittel (0.65)")); b_nm.setObjectName("PrimaryBtn"); b_nm.clicked.connect(lambda: win._run_nxt(0.65, 0.15, "Polish NoiseX (0.65)", 7))
     r_np.addWidget(b_nl); r_np.addWidget(b_nm); fn.addRow(r_np)
-    b_ngo = QPushButton("▶ NoiseX mit Reglerwerten starten")
-    b_ngo.clicked.connect(lambda: win._run_nxt(win.sl_p_nxt_dn.value(), win.sl_p_nxt_dt.value(), "Feinschliff NoiseX", 7))
+    b_ngo = QPushButton(t("▶ NoiseX mit Reglerwerten starten"))
+    b_ngo.clicked.connect(lambda: win._run_nxt(win.sl_p_nxt_dn.value(), win.sl_p_nxt_dt.value(), "Polish NoiseX", 7))
     fn.addRow(b_ngo); lrc.addWidget(gn)
 
-    gb = QGroupBox("BlurXTerminator (Nebel-Nachschärfung)"); fb = QFormLayout(gb)
-    win.sl_p_bxt_ns = FloatSlider(0.0, 1.0, 0.35, 2); fb.addRow("Nicht-Sterne schärfen:", win.sl_p_bxt_ns)
-    b_bgo = QPushButton("▶ BlurX auf Nebel anwenden"); b_bgo.setObjectName("PrimaryBtn")
-    b_bgo.clicked.connect(lambda: win._run_bxt(0.0, 0.0, win.sl_p_bxt_ns.value(), True, 2.0, "Feinschliff BlurX", 7))
+    gb = QGroupBox(t("BlurXTerminator (Nebel-Nachschärfung)")); fb = QFormLayout(gb)
+    win.sl_p_bxt_ns = FloatSlider(0.0, 1.0, 0.35, 2); fb.addRow(t("Nicht-Sterne schärfen:"), win.sl_p_bxt_ns)
+    b_bgo = QPushButton(t("▶ BlurX auf Nebel anwenden")); b_bgo.setObjectName("PrimaryBtn")
+    b_bgo.clicked.connect(lambda: win._run_bxt(0.0, 0.0, win.sl_p_bxt_ns.value(), True, 2.0, "Polish BlurX", 7))
     fb.addRow(b_bgo); lrc.addWidget(gb); lrc.addStretch(1)
     win.polish_tabs.addTab(t_rc, "BlurX / NoiseX")
 
@@ -499,28 +637,29 @@ def _page_8_polish(win) -> QWidget:
 def _page_9_starcomposer(win) -> QWidget:
     w = QWidget(); lay = QVBoxLayout(w)
     g1 = QGroupBox("VeraLux StarComposer v2.1.1"); f = QFormLayout(g1)
-    win.sc_view_cb = QComboBox(); win.sc_view_cb.addItems(["Final (Nebel + Sterne)", "Nur Sterne", "Nur Sternlos"])
-    win.sc_view_cb.currentIndexChanged.connect(lambda _: win._live_timer.start()); f.addRow("Ansicht:", win.sc_view_cb)
+    win.sc_view_cb = QComboBox(); win.sc_view_cb.addItems([t("Final (Nebel + Sterne)"), t("Nur Sterne"), t("Nur Sternlos")])
+    win.sc_view_cb.currentIndexChanged.connect(lambda _: win._live_timer.start()); f.addRow(t("Ansicht:"), win.sc_view_cb)
 
     win.cb_sc_prof = QComboBox(); win.cb_sc_prof.addItems(list(SENSOR_PROFILES.keys())); win.cb_sc_prof.setCurrentText(DEFAULT_PROFILE)
-    win.cb_sc_prof.currentTextChanged.connect(lambda v: win._set_sc("profile", v)); f.addRow("Sensor-Profil:", win.cb_sc_prof)
-    win.cb_sc_cm = QComboBox(); win.cb_sc_cm.addItems(["Planck (PSCM)", "Beibehalten"]); win.cb_sc_cm.currentTextChanged.connect(lambda v: win._set_sc("color_mode", v))
-    f.addRow("Sternfarben:", win.cb_sc_cm)
-    win.sl_sc_sat = FloatSlider(0.0, 2.5, win.sc_params.pscm_saturation, 2); win.sl_sc_sat.valueChanged.connect(lambda v: win._set_sc("pscm_saturation", v)); f.addRow("PSCM Sättigung:", win.sl_sc_sat)
-    win.sl_sc_logd = FloatSlider(1.0, 21.0, win.sc_params.log_d, 2); win.sl_sc_logd.valueChanged.connect(lambda v: win._set_sc("log_d", v)); f.addRow("Stern-Intensität (Log D):", win.sl_sc_logd)
-    win.sl_sc_hb = FloatSlider(1.0, 100.0, win.sc_params.hardness, 1); win.sl_sc_hb.valueChanged.connect(lambda v: win._set_sc("hardness", v)); f.addRow("Profil-Härte (b):", win.sl_sc_hb)
+    win.cb_sc_prof.currentTextChanged.connect(lambda v: win._set_sc("profile", v)); f.addRow(t("Sensor-Profil:"), win.cb_sc_prof)
+    win.cb_sc_cm = QComboBox(); win.cb_sc_cm.addItems(["Planck (PSCM)", "Original"])
+    win.cb_sc_cm.currentIndexChanged.connect(lambda idx: win._set_sc("color_mode", "Planck (PSCM)" if idx == 0 else "Beibehalten"))
+    f.addRow(t("Sternfarben:"), win.cb_sc_cm)
+    win.sl_sc_sat = FloatSlider(0.0, 2.5, win.sc_params.pscm_saturation, 2); win.sl_sc_sat.valueChanged.connect(lambda v: win._set_sc("pscm_saturation", v)); f.addRow(t("PSCM Sättigung:"), win.sl_sc_sat)
+    win.sl_sc_logd = FloatSlider(1.0, 21.0, win.sc_params.log_d, 2); win.sl_sc_logd.valueChanged.connect(lambda v: win._set_sc("log_d", v)); f.addRow(t("Stern-Intensität (Log D):"), win.sl_sc_logd)
+    win.sl_sc_hb = FloatSlider(1.0, 100.0, win.sc_params.hardness, 1); win.sl_sc_hb.valueChanged.connect(lambda v: win._set_sc("hardness", v)); f.addRow(t("Profil-Härte (b):"), win.sl_sc_hb)
     win.chk_sc_ad = QCheckBox("Adaptive Anchor"); win.chk_sc_ad.setChecked(True); win.chk_sc_ad.toggled.connect(lambda v: win._set_sc("adaptive_anchor", v)); f.addRow(win.chk_sc_ad)
     win.sl_sc_gr = FloatSlider(0.0, 1.0, win.sc_params.color_grip, 2); win.sl_sc_gr.valueChanged.connect(lambda v: win._set_sc("color_grip", v)); f.addRow("Color Grip:", win.sl_sc_gr)
     win.sl_sc_sh = FloatSlider(0.0, 3.0, win.sc_params.shadow_convergence, 2); win.sl_sc_sh.valueChanged.connect(lambda v: win._set_sc("shadow_convergence", v)); f.addRow("Shadow Conv.:", win.sl_sc_sh)
     win.sl_sc_lsr = FloatSlider(0.0, 1.0, win.sc_params.lsr, 2); win.sl_sc_lsr.valueChanged.connect(lambda v: win._set_sc("lsr", v)); f.addRow("Core Rejection (LSR):", win.sl_sc_lsr)
-    win.sl_sc_red = FloatSlider(0.0, 1.0, win.sc_params.star_reduction, 2); win.sl_sc_red.valueChanged.connect(lambda v: win._set_sc("star_reduction", v)); f.addRow("Stern-Reduktion:", win.sl_sc_red)
+    win.sl_sc_red = FloatSlider(0.0, 1.0, win.sc_params.star_reduction, 2); win.sl_sc_red.valueChanged.connect(lambda v: win._set_sc("star_reduction", v)); f.addRow(t("Stern-Reduktion:"), win.sl_sc_red)
     win.sl_sc_hl = FloatSlider(0.0, 20.0, win.sc_params.optical_healing, 1); win.sl_sc_hl.valueChanged.connect(lambda v: win._set_sc("optical_healing", v)); f.addRow("Optical Healing:", win.sl_sc_hl)
-    win.cb_sc_bl = QComboBox(); win.cb_sc_bl.addItems(["Screen", "Linear Add"]); win.cb_sc_bl.currentTextChanged.connect(lambda v: win._set_sc("blend", v)); f.addRow("Mischmodus:", win.cb_sc_bl)
+    win.cb_sc_bl = QComboBox(); win.cb_sc_bl.addItems(["Screen", "Linear Add"]); win.cb_sc_bl.currentTextChanged.connect(lambda v: win._set_sc("blend", v)); f.addRow(t("Mischmodus:"), win.cb_sc_bl)
 
     r_ext = QHBoxLayout()
-    b_ext_sl = QPushButton("Externes Sternlos…"); b_ext_sl.clicked.connect(win._sc_load_ext_starless)
-    b_ext_st = QPushButton("Lineare Sterne…"); b_ext_st.clicked.connect(win._sc_load_ext_stars)
-    b_def = QPushButton("↺ Standard"); b_def.clicked.connect(win._reset_sc)
+    b_ext_sl = QPushButton(t("Externes Sternlos…")); b_ext_sl.clicked.connect(win._sc_load_ext_starless)
+    b_ext_st = QPushButton(t("Lineare Sterne…")); b_ext_st.clicked.connect(win._sc_load_ext_stars)
+    b_def = QPushButton(t("↺ Standard")); b_def.clicked.connect(win._reset_sc)
     r_ext.addWidget(b_ext_sl); r_ext.addWidget(b_ext_st); r_ext.addWidget(b_def); f.addRow(r_ext)
     lay.addWidget(g1); lay.addStretch(1)
     return w
@@ -528,8 +667,8 @@ def _page_9_starcomposer(win) -> QWidget:
 
 def _page_10_export(win) -> QWidget:
     w = QWidget(); lay = QVBoxLayout(w)
-    g1 = QGroupBox("Feinzuschnitt vor dem Export"); g1l = QVBoxLayout(g1)
-    win.btn_exp_crop = QPushButton("✂ Freien Zuschnitt im Bild aufziehen")
+    g1 = QGroupBox(t("Feinzuschnitt vor dem Export")); g1l = QVBoxLayout(g1)
+    win.btn_exp_crop = QPushButton(t("✂ Freien Zuschnitt im Bild aufziehen"))
     win.btn_exp_crop.setCheckable(True); win.btn_exp_crop.setObjectName("PrimaryBtn")
     win.btn_exp_crop.toggled.connect(win._toggle_free_crop)
     g1l.addWidget(win.btn_exp_crop)
@@ -541,26 +680,26 @@ def _page_10_export(win) -> QWidget:
     g1l.addLayout(r_ar)
 
     r_ca = QHBoxLayout()
-    b_ok = QPushButton("✔ Auswahl anwenden"); b_ok.setObjectName("GreenBtn"); b_ok.clicked.connect(lambda: win._apply_pending_crop(step_idx=9))
-    b_cl = QPushButton("✕ Verwerfen"); b_cl.clicked.connect(win._clear_pending_crop)
+    b_ok = QPushButton(t("✔ Auswahl anwenden")); b_ok.setObjectName("GreenBtn"); b_ok.clicked.connect(lambda: win._apply_pending_crop(step_idx=9))
+    b_cl = QPushButton(t("✕ Verwerfen")); b_cl.clicked.connect(win._clear_pending_crop)
     r_ca.addWidget(b_ok); r_ca.addWidget(b_cl); g1l.addLayout(r_ca)
     lay.addWidget(g1)
 
-    gb = QGroupBox("Letzter Schliff (BlurXTerminator)"); fb = QFormLayout(gb)
+    gb = QGroupBox(t("Letzter Schliff (BlurXTerminator)")); fb = QFormLayout(gb)
     win.sl_exp_bxt_st = FloatSlider(0.0, 0.50, 0.15, 2)
     win.sl_exp_bxt_ha = FloatSlider(-0.50, 0.50, 0.00, 2)
     win.sl_exp_bxt_ns = FloatSlider(0.0, 0.80, 0.25, 2)
-    fb.addRow("Sterne schärfen:", win.sl_exp_bxt_st)
-    fb.addRow("Sternhalos (− / +):", win.sl_exp_bxt_ha)
-    fb.addRow("Nebel / Detail:", win.sl_exp_bxt_ns)
+    fb.addRow(t("Sterne schärfen:"), win.sl_exp_bxt_st)
+    fb.addRow(t("Sternhalos (− / +):"), win.sl_exp_bxt_ha)
+    fb.addRow(t("Nebel / Detail:"), win.sl_exp_bxt_ns)
     r_bp = QHBoxLayout()
-    b_bs = QPushButton("Sanft"); b_bs.clicked.connect(lambda: win._run_final_bxt(0.10, 0.0, 0.15))
-    b_bn = QPushButton("▶ Mit Reglern anwenden"); b_bn.setObjectName("GoldBtn")
+    b_bs = QPushButton(t("Sanft")); b_bs.clicked.connect(lambda: win._run_final_bxt(0.10, 0.0, 0.15))
+    b_bn = QPushButton(t("▶ Mit Reglern anwenden")); b_bn.setObjectName("GoldBtn")
     b_bn.clicked.connect(lambda: win._run_final_bxt(win.sl_exp_bxt_st.value(), win.sl_exp_bxt_ha.value(), win.sl_exp_bxt_ns.value()))
     r_bp.addWidget(b_bs); r_bp.addWidget(b_bn); fb.addRow(r_bp)
     lay.addWidget(gb)
 
-    g2 = QGroupBox("Fertiges Bild speichern"); g2l = QGridLayout(g2)
+    g2 = QGroupBox(t("Fertiges Bild speichern")); g2l = QGridLayout(g2)
     for i, (txt, ext) in enumerate((("💾 16-Bit TIFF", "tif"), ("💾 32-Bit FITS", "fits"),
                                     ("💾 PNG (Web)", "png"), ("💾 JPEG (95%)", "jpg"))):
         b = QPushButton(txt)
@@ -570,9 +709,16 @@ def _page_10_export(win) -> QWidget:
         g2l.addWidget(b, i // 2, i % 2)
     lay.addWidget(g2)
 
-    g3 = QGroupBox("Einzel-Ebenen speichern"); g3l = QVBoxLayout(g3)
-    b_sl = QPushButton("Sternlose Version speichern (16-Bit TIFF)…"); b_sl.clicked.connect(lambda: win._export_image("starless", "tif"))
-    b_st = QPushButton("Nur gestretchte Sterne speichern (16-Bit TIFF)…"); b_st.clicked.connect(lambda: win._export_image("stars", "tif"))
+    g3 = QGroupBox(t("Einzel-Ebenen speichern")); g3l = QVBoxLayout(g3)
+    b_sl = QPushButton(t("Sternlose Version speichern (16-Bit TIFF)…")); b_sl.clicked.connect(lambda: win._export_image("starless", "tif"))
+    b_st = QPushButton(t("Nur gestretchte Sterne speichern (16-Bit TIFF)…")); b_st.clicked.connect(lambda: win._export_image("stars", "tif"))
     g3l.addWidget(b_sl); g3l.addWidget(b_st)
-    lay.addWidget(g3); lay.addStretch(1)
+    lay.addWidget(g3)
+
+    g4 = QGroupBox(t("Projekt abschließen")); g4l = QVBoxLayout(g4)
+    b_new = QPushButton(t("🔄 Neues Bild bearbeiten (Startzustand)"))
+    b_new.setObjectName("PrimaryBtn")
+    b_new.clicked.connect(win._new_project)
+    g4l.addWidget(b_new)
+    lay.addWidget(g4); lay.addStretch(1)
     return w

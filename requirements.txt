@@ -1,6 +1,12 @@
-PySide6>=6.6
-numpy>=1.26
-scipy>=1.11
-opencv-python>=4.8
-astropy>=6.0
-tifffile>=2024.1
+# SmartStretch — Python Dependencies
+# Installation: pip install -r requirements.txt
+
+PySide6>=6.6.0
+numpy>=1.26.0
+scipy>=1.11.0
+astropy>=6.0.0
+tifffile>=2023.7.10
+opencv-python-headless>=4.8.0
+
+# Optional fuer den Windows .exe-Build (wird von build_exe.bat automatisch geprueft):
+# pyinstaller>=6.6.0

@@ -1,4 +1,4 @@
-# Nebulastretch — 6-Tile Interactive Stretch Comparison Gallery
+# SmartStretch — 6-Tile Interactive Stretch Comparison Gallery (VeraLux HMS & Statistical Stretch)
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 from __future__ import annotations
@@ -6,11 +6,13 @@ from typing import List, Optional
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import (
-    QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLabel,
+    QCheckBox, QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel,
     QPushButton, QVBoxLayout, QWidget,
 )
 
 from astro_core import AstroImage, downsample, render_rgb8
+from i18n import t
+from stat_stretch_engine import STAT_STRETCH_PRESETS, apply_stat_preset
 from veralux_engines import STRETCH_PRESETS, apply_stretch_preset
 
 
@@ -21,30 +23,40 @@ class _StretchTile(QFrame):
         super().__init__()
         self.preset_id = preset_id
         self.setCursor(Qt.PointingHandCursor)
+
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(8, 6, 8, 8)
+        lay.setSpacing(4)
+
+        self.lbl_t = QLabel()
+        self.lbl_s = QLabel()
+        self.lbl_s.setStyleSheet("font-size: 8.8pt; color: #9ea3be; border: none;")
+        self.lbl_s.setWordWrap(True)
+
+        self.lbl_img = QLabel(t("Berechne…"))
+        self.lbl_img.setAlignment(Qt.AlignCenter)
+        self.lbl_img.setStyleSheet("background-color: #121318; border-radius: 4px; border: none;")
+        self.lbl_img.setMinimumSize(180, 140)
+
+        lay.addWidget(self.lbl_t)
+        lay.addWidget(self.lbl_s)
+        lay.addWidget(self.lbl_img, 1)
+        self._pix: Optional[QPixmap] = None
+        self.set_meta(preset_id, title, subtitle, recommended)
+
+    def set_meta(self, preset_id: str, title: str, subtitle: str, recommended: bool = False) -> None:
+        self.preset_id = preset_id
         border = "#f0b429" if recommended else "#363a4f"
         self.setStyleSheet(f"""
             _StretchTile {{ background-color: #1f212c; border: 2px solid {border}; border-radius: 8px; }}
             _StretchTile:hover {{ border: 2px solid #837bff; background-color: #272a38; }}
         """)
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(8, 6, 8, 8)
-        lay.setSpacing(4)
-
-        lbl_t = QLabel(f"★ {title}" if recommended else title)
-        lbl_t.setStyleSheet(f"font-weight: bold; font-size: 10.5pt; color: {'#ffd978' if recommended else '#ffffff'}; border: none;")
-        lbl_s = QLabel(subtitle)
-        lbl_s.setStyleSheet("font-size: 8.8pt; color: #9ea3be; border: none;")
-        lbl_s.setWordWrap(True)
-
-        self.lbl_img = QLabel("Berechne…")
-        self.lbl_img.setAlignment(Qt.AlignCenter)
-        self.lbl_img.setStyleSheet("background-color: #121318; border-radius: 4px; border: none;")
-        self.lbl_img.setMinimumSize(180, 140)
-
-        lay.addWidget(lbl_t)
-        lay.addWidget(lbl_s)
-        lay.addWidget(self.lbl_img, 1)
-        self._pix: Optional[QPixmap] = None
+        title_tr = t(title)
+        self.lbl_t.setText(f"★ {title_tr}" if recommended else title_tr)
+        self.lbl_t.setStyleSheet(
+            f"font-weight: bold; font-size: 10.5pt; color: {'#ffd978' if recommended else '#ffffff'}; border: none;"
+        )
+        self.lbl_s.setText(t(subtitle))
 
     def set_rgb8(self, rgb) -> None:
         h, w, _ = rgb.shape
@@ -67,7 +79,7 @@ class _StretchTile(QFrame):
 
 
 class StretchGalleryWidget(QWidget):
-    """6-Kachel-Vorschau für den schnellen visuellen Stretch-Vergleich."""
+    """6-Kachel-Vorschau für VeraLux HMS und Seti Astro Statistical Stretch."""
     presetChosen = Signal(str, bool)   # (preset_id, linked)
     closed = Signal()
 
@@ -79,16 +91,25 @@ class StretchGalleryWidget(QWidget):
         lay.setSpacing(8)
 
         head = QHBoxLayout()
-        lbl = QLabel("Stretch-Vergleich – klicke die gewünschte Vorschau zum Anwenden an")
+        lbl = QLabel(t("Stretch-Vergleich:"))
         lbl.setStyleSheet("font-weight: bold; font-size: 11pt; color: #ffffff;")
-        self.chk_linked = QCheckBox("Farbkanäle verbunden (Linked)")
+
+        self.cb_engine = QComboBox()
+        self.cb_engine.addItems(["VeraLux HMS (6)", "Statistical Stretch SAS (6)"])
+        self.cb_engine.setFocusPolicy(Qt.NoFocus)
+        self.cb_engine.currentIndexChanged.connect(self._on_engine_changed)
+
+        self.chk_linked = QCheckBox(t("Farbkanäle verbunden (Linked)"))
         self.chk_linked.setChecked(True)
         self.chk_linked.setFocusPolicy(Qt.NoFocus)
         self.chk_linked.toggled.connect(self._render_all)
-        b_close = QPushButton("✕ Zurück zur Einzelansicht")
+
+        b_close = QPushButton(t("✕ Zurück zur Einzelansicht"))
         b_close.setFocusPolicy(Qt.NoFocus)
         b_close.clicked.connect(self.closed.emit)
+
         head.addWidget(lbl)
+        head.addWidget(self.cb_engine)
         head.addStretch(1)
         head.addWidget(self.chk_linked)
         head.addWidget(b_close)
@@ -104,6 +125,12 @@ class StretchGalleryWidget(QWidget):
             self._tiles.append(tile)
         lay.addLayout(grid, 1)
 
+    def _on_engine_changed(self) -> None:
+        presets = STAT_STRETCH_PRESETS if self.cb_engine.currentIndex() == 1 else STRETCH_PRESETS
+        for tile, (pid, title, sub, rec) in zip(self._tiles, presets):
+            tile.set_meta(pid, title, sub, rec)
+        self._render_all()
+
     def set_source(self, linear_img: AstroImage) -> None:
         self._src_tiny = downsample(linear_img, max_side=480)
         self._render_all()
@@ -112,6 +139,10 @@ class StretchGalleryWidget(QWidget):
         if self._src_tiny is None:
             return
         linked = self.chk_linked.isChecked()
+        use_stat = self.cb_engine.currentIndex() == 1
         for tile in self._tiles:
-            stretched = apply_stretch_preset(self._src_tiny, tile.preset_id, linked=linked)
+            if use_stat:
+                stretched = apply_stat_preset(self._src_tiny, tile.preset_id, linked=linked)
+            else:
+                stretched = apply_stretch_preset(self._src_tiny, tile.preset_id, linked=linked)
             tile.set_rgb8(render_rgb8(stretched, display="None"))

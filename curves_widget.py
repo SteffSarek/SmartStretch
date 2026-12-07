@@ -8,6 +8,7 @@ from PySide6.QtCore import Qt, QPointF, Signal
 from PySide6.QtGui import QBrush, QColor, QLinearGradient, QPainter, QPainterPath, QPen, QRadialGradient
 from PySide6.QtWidgets import QWidget
 
+from i18n import t
 from veralux_engines import CurvesCore
 
 
@@ -35,11 +36,11 @@ class CurveEditorWidget(QWidget):
         self.range_min = 0.0
         self.range_max = 1.0
 
-        self.setToolTip(
+        self.setToolTip(t(
             "Linksklick: Punkt setzen / ziehen\n"
             "Rechtsklick: Punkt löschen\n"
             "Klick ins Vorschaubild: Pipette zeigt exakten Tonwert"
-        )
+        ))
         self._recalc_lut()
 
     def set_config(self, color: QColor, mode: str = "Standard") -> None:
