@@ -3,7 +3,7 @@ chcp 65001 >nul
 setlocal
 cd /d "%~dp0"
 
-set "APP_VER=0.5"
+set "APP_VER=0.6"
 set "DIST_DIR=dist\SmartStretch"
 set "REL_DIR=release"
 set "ZIP_FILE=%REL_DIR%\SmartStretch_%APP_VER%_Portable_Win64.zip"

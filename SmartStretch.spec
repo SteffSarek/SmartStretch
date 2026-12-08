@@ -3,10 +3,17 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 from pathlib import Path
-from PyInstaller.utils.hooks import collect_data_files, copy_metadata
+from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs, copy_metadata
 
 ROOT = Path(SPECPATH).resolve()
 ICON_PATH = ROOT / "assets" / "smartstretch.ico"
+
+# --- Dynamische Bibliotheken (ONNX Runtime / DirectML DLLs fuer GPU-Beschleunigung) ---
+binaries = []
+try:
+    binaries += collect_dynamic_libs("onnxruntime")
+except Exception:
+    pass
 
 # --- Datendateien (Astropy ohne Test-Ordner + optionales App-Icon) ---
 datas = []
@@ -29,6 +36,7 @@ hiddenimports = [
     # Eigene SmartStretch-Module
     "astro_core",
     "autocrop_engine",
+    "cosmic_clarity_engine",
     "curves_widget",
     "external_tools",
     "gradient_engine",
@@ -45,6 +53,7 @@ hiddenimports = [
     # Wissenschaftliche & Bild-Bibliotheken
     "cv2",
     "tifffile",
+    "onnxruntime",
     "astropy.io.fits",
     "astropy.io.fits.hdu",
     "astropy.io.fits.hdu.compressed",
@@ -137,7 +146,7 @@ excludes = [
 a = Analysis(
     [str(ROOT / "main.py")],
     pathex=[str(ROOT)],
-    binaries=[],
+    binaries=binaries,
     datas=datas,
     hiddenimports=hiddenimports,
     hookspath=[],

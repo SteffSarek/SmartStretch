@@ -29,7 +29,9 @@ AstroImage = CropRect = None
 apply_crop = read_any_image = read_fits = resize_proxy = None
 render_rgb8 = scan_fits_hdus = union_crop = write_fits = write_tiff16 = None
 build_bxt_args = build_nxt_args = default_windows_paths = inspect_rc_params = None
-run_graxpert = run_rc_astro = None
+default_starnet_path = run_graxpert = run_graxpert_denoise = run_rc_astro = run_starnet = None
+CCDenoiseParams = CCSharpenParams = cc_denoise = cc_sharpen = clear_cc_cache = None
+default_cc_models_dir = download_cc_models = inspect_cc_status = mtf_pre_stretch = mtf_unstretch = None
 AGRParams = run_auto_gradient = None
 AutoCropParams = hybrid_auto_crop = None
 RevelaParams = revela_process = None
@@ -53,7 +55,10 @@ def load_heavy_modules(splash: NebulaSplash) -> None:
     global np, cv2, AstroImage, CropRect
     global apply_crop, read_any_image, read_fits, resize_proxy
     global render_rgb8, scan_fits_hdus, union_crop, write_fits, write_tiff16
-    global build_bxt_args, build_nxt_args, default_windows_paths, inspect_rc_params, run_graxpert, run_rc_astro
+    global build_bxt_args, build_nxt_args, default_windows_paths, inspect_rc_params
+    global default_starnet_path, run_graxpert, run_graxpert_denoise, run_rc_astro, run_starnet
+    global CCDenoiseParams, CCSharpenParams, cc_denoise, cc_sharpen, clear_cc_cache
+    global default_cc_models_dir, download_cc_models, inspect_cc_status, mtf_pre_stretch, mtf_unstretch
     global AGRParams, run_auto_gradient, AutoCropParams, hybrid_auto_crop
     global RevelaParams, revela_process
     global StatStretchParams, STAT_STRETCH_PRESETS, apply_stat_preset, stat_stretch
@@ -79,7 +84,16 @@ def load_heavy_modules(splash: NebulaSplash) -> None:
     import external_tools as et
     build_bxt_args, build_nxt_args = et.build_bxt_args, et.build_nxt_args
     default_windows_paths, inspect_rc_params = et.default_windows_paths, et.inspect_rc_params
-    run_graxpert, run_rc_astro = et.run_graxpert, et.run_rc_astro
+    default_starnet_path = et.default_starnet_path
+    run_graxpert, run_graxpert_denoise = et.run_graxpert, et.run_graxpert_denoise
+    run_rc_astro, run_starnet = et.run_rc_astro, et.run_starnet
+
+    import cosmic_clarity_engine as cce
+    CCDenoiseParams, CCSharpenParams = cce.CCDenoiseParams, cce.CCSharpenParams
+    cc_denoise, cc_sharpen, clear_cc_cache = cce.cc_denoise, cce.cc_sharpen, cce.clear_cc_cache
+    default_cc_models_dir, download_cc_models = cce.default_cc_models_dir, cce.download_cc_models
+    inspect_cc_status = cce.inspect_cc_status
+    mtf_pre_stretch, mtf_unstretch = cce.mtf_pre_stretch, cce.mtf_unstretch
 
     import gradient_engine as ge
     AGRParams, run_auto_gradient = ge.AGRParams, ge.run_auto_gradient
@@ -126,8 +140,13 @@ class MainWindow(QMainWindow):
         self.language = get_lang()
 
         def_g, def_r = default_windows_paths()
+        def_sn = default_starnet_path()
+        def_cc = str(default_cc_models_dir())
         self.graxpert_path = self.qsettings.value("graxpert_path", def_g) or def_g
         self.rc_astro_path = self.qsettings.value("rc_astro_path", def_r) or def_r
+        self.starnet_path = self.qsettings.value("starnet_path", def_sn) or def_sn
+        self.cc_models_dir = self.qsettings.value("cc_models_dir", def_cc) or def_cc
+        self.cc_use_gpu = self.qsettings.value("cc_use_gpu", True, type=bool)
         self.auto_cleanup_work = self.qsettings.value("auto_cleanup_work", True, type=bool)
         self.last_open_dir = self.qsettings.value("last_open_dir", str(Path.home())) or str(Path.home())
         self.last_export_dir = self.qsettings.value("last_export_dir", self.last_open_dir) or self.last_open_dir
@@ -183,6 +202,7 @@ class MainWindow(QMainWindow):
         self._build_ui()
         self._log_bridge = GuiLogBridge(self.log_box, log_queue, self)
         self._load_tool_settings()
+        self._refresh_cc_status()
 
         for w in self.findChildren(QPushButton) + self.findChildren(QCheckBox) + self.findChildren(QRadioButton):
             w.setFocusPolicy(Qt.NoFocus)
@@ -442,6 +462,17 @@ class MainWindow(QMainWindow):
     def _reset_nxt(self) -> None:
         self.sl_nxt_dn.setValue(0.80); self.sl_nxt_dt.setValue(0.15); self.ed_nxt_extra.clear()
 
+    def _reset_cc_sharpen(self) -> None:
+        self.cb_ccs_mode.setCurrentIndex(0)
+        self.sl_ccs_st.setValue(0.50); self.sl_ccs_ns.setValue(0.50)
+        self.chk_ccs_auto.setChecked(True); self.sl_ccs_psf.setValue(3.0)
+        self.chk_ccs_sep.setChecked(False); self.chk_ccs_str.setChecked(False)
+
+    def _reset_cc_denoise(self) -> None:
+        self.cb_ccd_mode.setCurrentIndex(0)
+        self.sl_ccd_luma.setValue(0.55); self.sl_ccd_col.setValue(0.55)
+        self.cb_ccd_var.setCurrentIndex(0); self.chk_ccd_str.setChecked(False)
+
     def _sync_hdr_ui(self) -> None:
         p = self.hdr_params
         self.sl_hdr_str.setValue(p.strength)
@@ -545,15 +576,50 @@ class MainWindow(QMainWindow):
         else:
             self.logger.info("%s", msg)
 
+    def _refresh_cc_status(self) -> None:
+        st = inspect_cc_status(Path(self.cc_models_dir), self.cc_use_gpu)
+        if not st["ort_ok"]:
+            msg = t("⚠ onnxruntime fehlt (pip install onnxruntime-directml)")
+            col = "#ff8a80"
+            self.lbl_cc_sharp_status.setText(msg); self.lbl_cc_sharp_status.setStyleSheet(f"font-size: 9pt; color: {col};")
+            self.lbl_cc_den_status.setText(msg); self.lbl_cc_den_status.setStyleSheet(f"font-size: 9pt; color: {col};")
+            return
+        prov = st["provider"].replace("ExecutionProvider", "")
+        if st["sharpen_ok"]:
+            self.lbl_cc_sharp_status.setText(f"● AI4 Sharpen ONNX bereit ({prov})")
+            self.lbl_cc_sharp_status.setStyleSheet("font-size: 9pt; color: #5ee38d;")
+        else:
+            self.lbl_cc_sharp_status.setText(t("⚠ Sharpen-Modelle fehlen – Ordner in ⚙ wählen oder herunterladen"))
+            self.lbl_cc_sharp_status.setStyleSheet("font-size: 9pt; color: #ffd978;")
+
+        vars_ok = [n for n, ok in (("Full", st["denoise_full_ok"]), ("Lite", st["denoise_lite_ok"]), ("Walking", st["denoise_1w_ok"])) if ok]
+        if vars_ok:
+            self.lbl_cc_den_status.setText(f"● AI4 Denoise ONNX bereit: {', '.join(vars_ok)} ({prov})")
+            self.lbl_cc_den_status.setStyleSheet("font-size: 9pt; color: #5ee38d;")
+        else:
+            self.lbl_cc_den_status.setText(t("⚠ Denoise-Modelle fehlen – Ordner in ⚙ wählen oder herunterladen"))
+            self.lbl_cc_den_status.setStyleSheet("font-size: 9pt; color: #ffd978;")
+
     def _open_settings(self) -> None:
-        dlg = SettingsDialog(self.graxpert_path, self.rc_astro_path, self.auto_cleanup_work, self.language, self)
+        dlg = SettingsDialog(
+            self.graxpert_path, self.rc_astro_path, self.auto_cleanup_work, self.language,
+            self.starnet_path, self.cc_models_dir, self.cc_use_gpu, self,
+        )
         if dlg.exec() == SettingsDialog.Accepted:
             self.rc_astro_path = dlg.ed_rc.text().strip()
             self.graxpert_path = dlg.ed_grax.text().strip()
+            self.starnet_path = dlg.ed_starnet.text().strip()
+            self.cc_models_dir = dlg.ed_cc_dir.text().strip() or str(default_cc_models_dir())
+            self.cc_use_gpu = dlg.chk_cc_gpu.isChecked()
             self.auto_cleanup_work = dlg.chk_cleanup.isChecked()
             self.qsettings.setValue("rc_astro_path", self.rc_astro_path)
             self.qsettings.setValue("graxpert_path", self.graxpert_path)
+            self.qsettings.setValue("starnet_path", self.starnet_path)
+            self.qsettings.setValue("cc_models_dir", self.cc_models_dir)
+            self.qsettings.setValue("cc_use_gpu", self.cc_use_gpu)
             self.qsettings.setValue("auto_cleanup_work", self.auto_cleanup_work)
+            clear_cc_cache()
+            self._refresh_cc_status()
 
             new_lang = dlg.selected_language()
             if new_lang != self.language:
@@ -1245,6 +1311,146 @@ class MainWindow(QMainWindow):
             self._stars_ver += 1
             self.lbl_stars_status.setText(t("✔ Lineare Sterne bereit für Schritt 9.") + f" ({stars_img.width}×{stars_img.height} px)")
             self._set_workspace_images(ho_sl, so_sl, "StarXTerminator (linear)", 5)
+
+        self._run_async(work, done)
+
+    # --- Kostenlose Open-Source-Alternativen: Cosmic Clarity AI4, GraXpert Denoise & StarNet++ v2 ---
+    def _download_cc_models(self) -> None:
+        target = Path(self.cc_models_dir)
+        if QMessageBox.question(
+            self, t("Cosmic Clarity AI4 Modelle herunterladen"),
+            t("Möchtest du das Cosmic-Clarity-AI4-Archiv (~2.4 GB von HuggingFace) herunterladen und die Sharpen-/Denoise-Modelle hier installieren?\n\n{path}\n\n"
+              "(Tipp: Falls du Cosmic Clarity bereits in Siril nutzt, kannst du den Ordner einfach direkt in ⚙ Einstellungen auswählen!)", path=str(target))
+        ) != QMessageBox.Yes:
+            return
+
+        def work(log, prog, cancelled):
+            return download_cc_models(target, log=log, progress=prog, is_cancelled=cancelled)
+
+        def done(count):
+            self._refresh_cc_status()
+            self.log(f"✔ Cosmic Clarity AI4: {count} ONNX models installed in {target}")
+            QMessageBox.information(self, "Cosmic Clarity AI4", t("{n} ONNX-Modelle erfolgreich installiert!", n=count))
+
+        self._run_async(work, done)
+
+    def _run_cc_sharpen(self) -> None:
+        if self.ho_img is None:
+            return
+        p = CCSharpenParams(
+            mode=self.cb_ccs_mode.currentText(),
+            stellar_amount=self.sl_ccs_st.value(),
+            nonstellar_amount=self.sl_ccs_ns.value(),
+            auto_psf=self.chk_ccs_auto.isChecked(),
+            nonstellar_psf=self.sl_ccs_psf.value(),
+            separate_channels=self.chk_ccs_sep.isChecked(),
+            temp_stretch=self.chk_ccs_str.isChecked(),
+            use_gpu=self.cc_use_gpu,
+        )
+        mdir, ho, so = Path(self.cc_models_dir), self.ho_img, self.so_img
+
+        def work(log, prog, cancelled):
+            ho_out = cc_sharpen(ho, p, mdir, progress=lambda x: prog(x * (0.5 if so else 1.0)), log=log, is_cancelled=cancelled)
+            so_out = cc_sharpen(so, p, mdir, progress=lambda x: prog(0.5 + 0.5 * x), log=log, is_cancelled=cancelled) if so is not None else None
+            return ho_out, so_out
+
+        self._run_async(work, lambda res: self._set_workspace_images(res[0], res[1], f"Cosmic Clarity Sharpen ({p.mode})", 3))
+
+    def _run_cc_denoise(self) -> None:
+        if self.ho_img is None:
+            return
+        var_map = {0: "full", 1: "lite", 2: "walking"}
+        p = CCDenoiseParams(
+            mode=self.cb_ccd_mode.currentText(),
+            strength=self.sl_ccd_luma.value(),
+            color_strength=self.sl_ccd_col.value(),
+            variant=var_map.get(self.cb_ccd_var.currentIndex(), "full"),
+            temp_stretch=self.chk_ccd_str.isChecked(),
+            use_gpu=self.cc_use_gpu,
+        )
+        mdir, ho, so = Path(self.cc_models_dir), self.ho_img, self.so_img
+
+        def work(log, prog, cancelled):
+            ho_out = cc_denoise(ho, p, mdir, progress=lambda x: prog(x * (0.5 if so else 1.0)), log=log, is_cancelled=cancelled)
+            so_out = cc_denoise(so, p, mdir, progress=lambda x: prog(0.5 + 0.5 * x), log=log, is_cancelled=cancelled) if so is not None else None
+            return ho_out, so_out
+
+        self._run_async(work, lambda res: self._set_workspace_images(res[0], res[1], f"Cosmic Clarity Denoise ({p.variant})", 4))
+
+    def _run_graxpert_denoise(self, strength: float) -> None:
+        if self.ho_img is None or self.work_dir is None:
+            return
+        exe, wd, ho, so = self.graxpert_path, self.work_dir, self.ho_img, self.so_img
+
+        def work(log, prog, cancelled):
+            wd.mkdir(parents=True, exist_ok=True)
+            in_ho = wd / "tmp_grax_dn_ho.fits"; write_fits(ho, in_ho)
+            out_ho = run_graxpert_denoise(exe, in_ho, wd / "tmp_grax_dn_ho_out", strength, log, cancelled)
+            ho_c = read_fits(out_ho)
+            so_c = None
+            if so is not None:
+                in_so = wd / "tmp_grax_dn_so.fits"; write_fits(so, in_so)
+                out_so = run_graxpert_denoise(exe, in_so, wd / "tmp_grax_dn_so_out", strength, log, cancelled)
+                so_c = read_fits(out_so)
+            return ho_c, so_c
+
+        self._run_async(work, lambda res: self._set_workspace_images(res[0], res[1], f"GraXpert Denoise ({strength:.2f})", 4))
+
+    def _run_starnet_linear(self) -> None:
+        if self.ho_img is None or self.work_dir is None:
+            return
+        if self.is_stretched and QMessageBox.question(
+            self, t("Bild ist schon gestreckt"),
+            t("StarX sollte idealerweise linear vor Schritt 7 laufen. Trotzdem ausführen?")
+        ) != QMessageBox.Yes:
+            return
+        exe, wd, ho, so = self.starnet_path, self.work_dir, self.ho_img, self.so_img
+        stride = 256 if self.cb_sn_stride.currentIndex() == 0 else 128
+
+        def _starnet_one(img, tag: str, log, cancelled):
+            is_mono = img.channels == 1
+            hwc = _to_hwc3(img)
+            need_st = float(np.median(hwc - float(hwc.min()))) < 0.125
+            if need_st:
+                log(f"StarNet++ ({tag}): linear MTF pre-stretch…")
+                st_hwc, omin, omeds = mtf_pre_stretch(hwc, 0.25)
+            else:
+                st_hwc, omin, omeds = hwc, 0.0, []
+            in_tif = wd / f"tmp_sn_in_{tag}.tif"
+            out_tif = wd / f"tmp_sn_out_{tag}.tif"
+            write_tiff16(AstroImage(data=np.ascontiguousarray(st_hwc.transpose(2, 0, 1)), header=img.header), in_tif)
+            run_starnet(exe, in_tif, out_tif, stride, log, cancelled)
+            sl_img = read_any_image(out_tif)
+            sl_hwc = _to_hwc3(sl_img)
+            if need_st:
+                log(f"StarNet++ ({tag}): inverse MTF unstretch → linear…")
+                sl_hwc = mtf_unstretch(sl_hwc, omeds, omin, 0.25)
+            sl_chw = sl_hwc[..., 0][None, :, :] if is_mono else sl_hwc.transpose(2, 0, 1)
+            return AstroImage(data=np.ascontiguousarray(np.clip(sl_chw, 0.0, 1.0), dtype=np.float32), header=img.header)
+
+        def work(log, prog, cancelled):
+            wd.mkdir(parents=True, exist_ok=True)
+            ho_sl = _starnet_one(ho, "ho", log, cancelled)
+            ho_stars = np.clip(ho.data - ho_sl.data, 0.0, 1.0).astype(np.float32)
+            so_sl = None
+            if so is not None:
+                so_sl = _starnet_one(so, "so", log, cancelled)
+                so_stars = np.clip(so.data - so_sl.data, 0.0, 1.0).astype(np.float32)
+                O_s = (so_stars[2] * 0.3 + so_stars[1] * 0.7) * 0.8 + (ho_stars[2] * 0.3 + ho_stars[1] * 0.7) * 0.2
+                stars_img = AstroImage(data=np.stack([so_stars[0], ho_stars[0], O_s], axis=0).astype(np.float32), header=ho.header)
+            else:
+                stars_img = AstroImage(data=ho_stars, header=ho.header)
+            return ho_sl, so_sl, stars_img
+
+        def done(res):
+            ho_sl, so_sl, stars_img = res
+            self.linear_stars = stars_img
+            self.linear_stars_display = resize_proxy(stars_img, DISPLAY_SIDE)
+            self.linear_stars_small = resize_proxy(self.linear_stars_display, LIVE_PROXY_SIDE)
+            self.stars_balance = field_white_balance(stars_img)
+            self._stars_ver += 1
+            self.lbl_stars_status.setText(t("✔ Lineare Sterne bereit für Schritt 9.") + f" ({stars_img.width}×{stars_img.height} px)")
+            self._set_workspace_images(ho_sl, so_sl, f"StarNet++ v2 (linear, stride {stride})", 5)
 
         self._run_async(work, done)
 

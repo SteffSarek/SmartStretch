@@ -269,3 +269,74 @@ def run_rc_astro(exe: str, product: str, input_fits: Path, output_fits: Path,
         raise RuntimeError(f"{name} fehlgeschlagen (Exit {code}): {tail}")
     if not output_fits.exists():
         raise FileNotFoundError(f"{name} fertig, aber Ausgabedatei fehlt: {output_fits}")
+
+
+def default_starnet_path() -> str:
+    """Sucht nach einer lokal installierten starnet++.exe unter Windows."""
+    local = Path(os.environ.get("LOCALAPPDATA", ""))
+    prog = Path(os.environ.get("PROGRAMFILES", r"C:\Program Files"))
+    user = Path.home()
+    candidates = [
+        shutil.which("starnet++"),
+        local / "Programs" / "StarNet" / "starnet++.exe",
+        prog / "StarNet" / "starnet++.exe",
+        prog / "StarNetCLI" / "starnet++.exe",
+        Path(r"C:\StarNet\starnet++.exe"),
+        Path(r"C:\StarNetCLI\starnet++.exe"),
+        user / "StarNet" / "starnet++.exe",
+    ]
+    return next((str(p) for p in candidates if p and Path(p).is_file()), "")
+
+
+def run_graxpert_denoise(exe: str, input_fits: Path, output_base: Path,
+                         strength: float,
+                         log: Callable[[str], None],
+                         is_cancelled: Callable[[], bool]) -> Path:
+    """Führt GraXpert AI Denoising über die CLI aus (ab GraXpert v3)."""
+    dir_path = output_base.parent
+    base = output_base.name
+    for old in dir_path.glob(f"{base}*"):
+        try:
+            old.unlink()
+        except OSError:
+            pass
+
+    args = [
+        str(input_fits), "-cli", "-cmd", "denoising",
+        "-output", str(output_base),
+        "-strength", f"{max(0.0, min(1.0, strength)):.2f}",
+        "-gpu", "true",
+    ]
+    log(f"GraXpert Denoise (Strength {strength:.2f})…")
+    code, tail = _run_cli(exe, args, dir_path, lambda l: log(f"GraXpert: {l}"), is_cancelled)
+    if code != 0:
+        raise RuntimeError(f"GraXpert Denoise fehlgeschlagen (Exit {code}): {tail}")
+
+    produced = [p for p in dir_path.glob(f"{base}*") if p.suffix.lower() in (".fits", ".fit", ".fts")]
+    if not produced:
+        raise FileNotFoundError("GraXpert Denoise beendet, aber keine Ausgabedatei gefunden.")
+    return produced[0]
+
+
+def run_starnet(exe: str, input_tif: Path, output_tif: Path, stride: int,
+                log: Callable[[str], None],
+                is_cancelled: Callable[[], bool]) -> Path:
+    """Führt StarNet++ v2 CLI auf einem 16-Bit-TIFF aus (cwd = Ordner von starnet++.exe für Gewichte)."""
+    exe_path = Path(exe)
+    if not exe or not exe_path.is_file():
+        raise FileNotFoundError(
+            f"starnet++.exe nicht gefunden: {exe}\n"
+            "Bitte Pfad zu StarNet++ v2 CLI unter Einstellungen (⚙) eintragen."
+        )
+    if output_tif.exists():
+        output_tif.unlink()
+
+    args = [str(input_tif), str(output_tif), str(int(stride))]
+    log(f"StarNet++ v2 (Stride {int(stride)})…")
+    # Wichtig: cwd = Ordner der starnet++.exe, damit starnet2_weights.pb gefunden wird!
+    code, tail = _run_cli(str(exe_path), args, exe_path.parent, lambda l: log(f"StarNet++: {l}"), is_cancelled)
+    if code != 0:
+        raise RuntimeError(f"StarNet++ fehlgeschlagen (Exit {code}): {tail}")
+    if not output_tif.exists():
+        raise FileNotFoundError(f"StarNet++ fertig, aber Ausgabedatei fehlt: {output_tif}")
+    return output_tif

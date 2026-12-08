@@ -185,7 +185,11 @@ def _page_3_gradient(win) -> QWidget:
 
 
 def _page_4_bxt(win) -> QWidget:
-    w = QWidget(); lay = QVBoxLayout(w)
+    w = QWidget(); lay = QVBoxLayout(w); lay.setContentsMargins(0, 0, 0, 0)
+    tabs = QTabWidget()
+
+    # Tab 0: BlurXTerminator (RC-Astro)
+    t_bxt = QWidget(); lb = QVBoxLayout(t_bxt)
     g1 = QGroupBox(t("BlurXTerminator – Voreinstellungen")); g1l = QVBoxLayout(g1)
     b_norm = QPushButton(t("Standard (Sterne 0.50 · Nebel 0.50 · Auto-PSF)")); b_norm.setObjectName("PrimaryBtn")
     b_norm.clicked.connect(lambda: win._run_bxt(0.50, 0.0, 0.50, True, 2.0, "BlurX (Standard)", 3)); g1l.addWidget(b_norm)
@@ -193,7 +197,7 @@ def _page_4_bxt(win) -> QWidget:
     b_l = QPushButton(t("Sanft (0.25 / 0.30)")); b_l.clicked.connect(lambda: win._run_bxt(0.25, 0.0, 0.30, True, 2.0, "BlurX (Gentle)", 3))
     b_s = QPushButton(t("Kräftig (0.65 / 0.75)")); b_s.clicked.connect(lambda: win._run_bxt(0.65, 0.0, 0.75, True, 2.0, "BlurX (Strong)", 3))
     row_p.addWidget(b_l); row_p.addWidget(b_s); g1l.addLayout(row_p)
-    lay.addWidget(g1)
+    lb.addWidget(g1)
 
     g2 = QGroupBox(t("Benutzerdefiniert")); f2 = QFormLayout(g2)
     win.sl_bxt_st = FloatSlider(0.0, 0.70, 0.50, 2)
@@ -214,12 +218,55 @@ def _page_4_bxt(win) -> QWidget:
         win.chk_bxt_auto.isChecked(), win.sl_bxt_psf.value(), "BlurX (Custom)", 3, win.ed_bxt_extra.text()))
     b_def = QPushButton(t("↺ Standard")); b_def.clicked.connect(win._reset_bxt)
     row_b.addWidget(b_go, 1); row_b.addWidget(b_def); f2.addRow(row_b)
-    lay.addWidget(g2); lay.addStretch(1)
+    lb.addWidget(g2); lb.addStretch(1)
+    tabs.addTab(t_bxt, "BlurXTerminator")
+
+    # Tab 1: Cosmic Clarity AI4 Sharpen (Free / Open-Source)
+    t_cc = QWidget(); lc = QVBoxLayout(t_cc)
+    gc = QGroupBox("Cosmic Clarity AI4 Sharpen (Free / SetiAstro)"); fc = QFormLayout(gc)
+
+    win.lbl_cc_sharp_status = QLabel("")
+    win.lbl_cc_sharp_status.setWordWrap(True)
+    win.lbl_cc_sharp_status.setStyleSheet("font-size: 9pt; color: #a6aac2;")
+    fc.addRow(win.lbl_cc_sharp_status)
+
+    win.cb_ccs_mode = QComboBox(); win.cb_ccs_mode.addItems(["Both", "Stellar Only", "Non-Stellar Only"])
+    fc.addRow(t("Modus:"), win.cb_ccs_mode)
+
+    win.sl_ccs_st = FloatSlider(0.0, 1.0, 0.50, 2); fc.addRow(t("Sterne schärfen:"), win.sl_ccs_st)
+    win.sl_ccs_ns = FloatSlider(0.0, 1.0, 0.50, 2); fc.addRow(t("Nicht-Sterne:"), win.sl_ccs_ns)
+
+    win.chk_ccs_auto = QCheckBox(t("Auto-PSF erkennen (empfohlen)")); win.chk_ccs_auto.setChecked(True)
+    win.sl_ccs_psf = FloatSlider(1.0, 8.0, 3.0, 1); win.sl_ccs_psf.setEnabled(False)
+    win.chk_ccs_auto.toggled.connect(lambda a: win.sl_ccs_psf.setEnabled(not a))
+    fc.addRow(win.chk_ccs_auto); fc.addRow(t("PSF-Radius (1–8):"), win.sl_ccs_psf)
+
+    win.chk_ccs_sep = QCheckBox(t("Farbkanäle getrennt schärfen (R/G/B)"))
+    win.chk_ccs_str = QCheckBox(t("Pre-Stretch erzwingen (lineare Daten)"))
+    fc.addRow(win.chk_ccs_sep); fc.addRow(win.chk_ccs_str)
+
+    row_cc = QHBoxLayout()
+    b_ccs = QPushButton(t("▶ Cosmic Clarity Sharpen starten")); b_ccs.setObjectName("GoldBtn")
+    b_ccs.clicked.connect(win._run_cc_sharpen)
+    b_ccs_def = QPushButton(t("↺ Standard")); b_ccs_def.clicked.connect(win._reset_cc_sharpen)
+    row_cc.addWidget(b_ccs, 1); row_cc.addWidget(b_ccs_def); fc.addRow(row_cc)
+
+    b_ccs_dl = QPushButton(t("⬇ AI4-Modelle herunterladen (~2.4 GB)"))
+    b_ccs_dl.clicked.connect(win._download_cc_models)
+    fc.addRow(b_ccs_dl)
+    lc.addWidget(gc); lc.addStretch(1)
+    tabs.addTab(t_cc, "Cosmic Clarity (Free)")
+
+    lay.addWidget(tabs)
     return w
 
 
 def _page_5_nxt(win) -> QWidget:
-    w = QWidget(); lay = QVBoxLayout(w)
+    w = QWidget(); lay = QVBoxLayout(w); lay.setContentsMargins(0, 0, 0, 0)
+    tabs = QTabWidget()
+
+    # Tab 0: NoiseXTerminator (RC-Astro)
+    t_nxt = QWidget(); ln = QVBoxLayout(t_nxt)
     g1 = QGroupBox(t("NoiseXTerminator – Voreinstellungen")); g1l = QVBoxLayout(g1)
     b_norm = QPushButton(t("Standard (Denoise 0.80)")); b_norm.setObjectName("PrimaryBtn")
     b_norm.clicked.connect(lambda: win._run_nxt(0.80, 0.15, "NoiseX (Standard)", 4)); g1l.addWidget(b_norm)
@@ -227,7 +274,7 @@ def _page_5_nxt(win) -> QWidget:
     b_l = QPushButton(t("Sanft (0.60)")); b_l.clicked.connect(lambda: win._run_nxt(0.60, 0.20, "NoiseX (Gentle)", 4))
     b_s = QPushButton(t("Kräftig (0.90)")); b_s.clicked.connect(lambda: win._run_nxt(0.90, 0.10, "NoiseX (Strong)", 4))
     row_p.addWidget(b_l); row_p.addWidget(b_s); g1l.addLayout(row_p)
-    lay.addWidget(g1)
+    ln.addWidget(g1)
 
     g2 = QGroupBox(t("Benutzerdefiniert")); f2 = QFormLayout(g2)
     win.sl_nxt_dn = FloatSlider(0.0, 1.0, 0.80, 2)
@@ -243,22 +290,100 @@ def _page_5_nxt(win) -> QWidget:
     row_n.addWidget(b_go, 1); row_n.addWidget(b_def); f2.addRow(row_n)
 
     b_chk = QPushButton(t("Verfügbare NXT-Flags im Protokoll anzeigen")); b_chk.clicked.connect(lambda: win._log_rc_flags("nxt"))
-    f2.addRow(b_chk); lay.addWidget(g2); lay.addStretch(1)
+    f2.addRow(b_chk); ln.addWidget(g2); ln.addStretch(1)
+    tabs.addTab(t_nxt, "NoiseXTerminator")
+
+    # Tab 1: Cosmic Clarity AI4 Denoise (Free)
+    t_ccd = QWidget(); lcd = QVBoxLayout(t_ccd)
+    gcd = QGroupBox("Cosmic Clarity AI4 Denoise (Free / SetiAstro)"); fcd = QFormLayout(gcd)
+
+    win.lbl_cc_den_status = QLabel("")
+    win.lbl_cc_den_status.setWordWrap(True)
+    win.lbl_cc_den_status.setStyleSheet("font-size: 9pt; color: #a6aac2;")
+    fcd.addRow(win.lbl_cc_den_status)
+
+    win.cb_ccd_mode = QComboBox(); win.cb_ccd_mode.addItems(["full", "luminance", "separate"])
+    fcd.addRow(t("Modus:"), win.cb_ccd_mode)
+
+    win.sl_ccd_luma = FloatSlider(0.0, 1.0, 0.55, 2); fcd.addRow(t("Luma-Stärke:"), win.sl_ccd_luma)
+    win.sl_ccd_col = FloatSlider(0.0, 1.0, 0.55, 2); fcd.addRow(t("Farb-Stärke:"), win.sl_ccd_col)
+
+    win.cb_ccd_var = QComboBox(); win.cb_ccd_var.addItems(["Full", t("Lite (schneller, weniger VRAM)"), "Walking Noise"])
+    fcd.addRow(t("Modell-Variante:"), win.cb_ccd_var)
+
+    win.chk_ccd_str = QCheckBox(t("Pre-Stretch erzwingen (lineare Daten)"))
+    fcd.addRow(win.chk_ccd_str)
+
+    row_ccd = QHBoxLayout()
+    b_ccd = QPushButton(t("▶ Cosmic Clarity Denoise starten")); b_ccd.setObjectName("GoldBtn")
+    b_ccd.clicked.connect(win._run_cc_denoise)
+    b_ccd_def = QPushButton(t("↺ Standard")); b_ccd_def.clicked.connect(win._reset_cc_denoise)
+    row_ccd.addWidget(b_ccd, 1); row_ccd.addWidget(b_ccd_def); fcd.addRow(row_ccd)
+
+    b_ccd_dl = QPushButton(t("⬇ AI4-Modelle herunterladen (~2.4 GB)"))
+    b_ccd_dl.clicked.connect(win._download_cc_models)
+    fcd.addRow(b_ccd_dl)
+    lcd.addWidget(gcd); lcd.addStretch(1)
+    tabs.addTab(t_ccd, "Cosmic Clarity (Free)")
+
+    # Tab 2: GraXpert AI Denoise (Free, extern)
+    t_gx = QWidget(); lgx = QVBoxLayout(t_gx)
+    ggx = QGroupBox(t("GraXpert AI Denoise (extern, Free)")); fgx = QFormLayout(ggx)
+    win.sl_grax_dn = FloatSlider(0.0, 1.0, 0.65, 2)
+    fgx.addRow(t("Denoise-Stärke:"), win.sl_grax_dn)
+    row_gp = QHBoxLayout()
+    b_gl = QPushButton(t("Sanft (0.45)")); b_gl.clicked.connect(lambda: win._run_graxpert_denoise(0.45))
+    b_gm = QPushButton(t("Mittel (0.65)")); b_gm.setObjectName("PrimaryBtn"); b_gm.clicked.connect(lambda: win._run_graxpert_denoise(0.65))
+    b_gs = QPushButton(t("Kräftig (0.85)")); b_gs.clicked.connect(lambda: win._run_graxpert_denoise(0.85))
+    row_gp.addWidget(b_gl); row_gp.addWidget(b_gm); row_gp.addWidget(b_gs)
+    fgx.addRow(row_gp)
+    b_ggo = QPushButton(t("▶ GraXpert Denoise mit Regler starten")); b_ggo.setObjectName("GoldBtn")
+    b_ggo.clicked.connect(lambda: win._run_graxpert_denoise(win.sl_grax_dn.value()))
+    fgx.addRow(b_ggo)
+    lgx.addWidget(ggx); lgx.addStretch(1)
+    tabs.addTab(t_gx, "GraXpert AI (Free)")
+
+    lay.addWidget(tabs)
     return w
 
 
 def _page_6_sxt(win) -> QWidget:
-    w = QWidget(); lay = QVBoxLayout(w)
-    g1 = QGroupBox(t("Lineare Sternentfernung")); gl = QVBoxLayout(g1)
+    w = QWidget(); lay = QVBoxLayout(w); lay.setContentsMargins(0, 0, 0, 0)
+    tabs = QTabWidget()
+
+    # Tab 0: StarXTerminator (RC-Astro)
+    t_sxt = QWidget(); ls = QVBoxLayout(t_sxt)
+    g1 = QGroupBox(t("Lineare Sternentfernung (StarXTerminator)")); gl = QVBoxLayout(g1)
     info = QLabel(t("StarXTerminator läuft auf den <b>linearen 32-Bit-Daten</b> (vor dem Strecken).<br><br>"
                     "• Der sternlose Nebel wird sauber getrennt gestreckt.<br>"
                     "• Die echten linearen Sterne (<code>linear − sternlos</code>) werden automatisch für Schritt 9 gesichert."))
     info.setWordWrap(True); gl.addWidget(info)
     win.ed_sxt_extra = QLineEdit(); win.ed_sxt_extra.setPlaceholderText(t("Optionale sxt-Flags")); gl.addWidget(win.ed_sxt_extra)
     b_sxt = QPushButton(t("▶ StarXTerminator (linear) starten")); b_sxt.setObjectName("GoldBtn"); b_sxt.clicked.connect(win._run_sxt_linear)
-    gl.addWidget(b_sxt)
-    win.lbl_stars_status = QLabel(t("Noch keine linearen Sterne extrahiert.")); win.lbl_stars_status.setStyleSheet("color: #a6aac2;")
-    gl.addWidget(win.lbl_stars_status); lay.addWidget(g1); lay.addStretch(1)
+    gl.addWidget(b_sxt); ls.addWidget(g1); ls.addStretch(1)
+    tabs.addTab(t_sxt, "StarXTerminator")
+
+    # Tab 1: StarNet++ v2 CLI (Free)
+    t_sn = QWidget(); lsn = QVBoxLayout(t_sn)
+    g2 = QGroupBox(t("Lineare Sternentfernung (StarNet++ v2, Free)")); fsn = QFormLayout(g2)
+    info_sn = QLabel(t("Nutzt <b>starnet++.exe</b> mit automatischem, exakt umkehrbarem MTF Pre-Stretch &amp; Unstretch.<br><br>"
+                       "• Ergebnis bleibt vollständig <b>linear</b> für Schritt 7.<br>"
+                       "• Echte lineare Sterne (<code>linear − sternlos</code>) werden automatisch für Schritt 9 gesichert."))
+    info_sn.setWordWrap(True); fsn.addRow(info_sn)
+
+    win.cb_sn_stride = QComboBox(); win.cb_sn_stride.addItems(["256 (Standard)", "128 (feiner / slower)"])
+    fsn.addRow("Tile Stride:", win.cb_sn_stride)
+
+    b_sn = QPushButton(t("▶ StarNet++ v2 (linear) starten")); b_sn.setObjectName("GoldBtn")
+    b_sn.clicked.connect(win._run_starnet_linear)
+    fsn.addRow(b_sn)
+    lsn.addWidget(g2); lsn.addStretch(1)
+    tabs.addTab(t_sn, "StarNet++ v2 (Free)")
+
+    lay.addWidget(tabs)
+    win.lbl_stars_status = QLabel(t("Noch keine linearen Sterne extrahiert."))
+    win.lbl_stars_status.setStyleSheet("color: #a6aac2; padding: 6px;")
+    lay.addWidget(win.lbl_stars_status)
     return w
 
 

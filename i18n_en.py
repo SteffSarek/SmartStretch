@@ -379,6 +379,58 @@ EN_STRINGS: dict[str, str] = {
         "Would you like to stretch in Step 7 first, or continue anyway?",
     "← Erst in Schritt 7 strecken": "← Stretch in Step 7 First",
     "Trotzdem weiter": "Continue Anyway",
+
+    # --- v0.6: Cosmic Clarity AI4, GraXpert Denoise & StarNet++ v2 ---
+    "4. Schärfen (BlurX / Cosmic Clarity)": "4. Sharpening (BlurX / Cosmic Clarity)",
+    "Lineare Schärfung mit BlurXTerminator oder kostenlosem Cosmic Clarity AI4.":
+        "Linear sharpening with BlurXTerminator or free Cosmic Clarity AI4.",
+    "5. Entrauschen (NoiseX / CC / GraXpert)": "5. Denoising (NoiseX / CC / GraXpert)",
+    "Lineare Entrauschung mit NoiseXTerminator, Cosmic Clarity AI4 oder GraXpert AI.":
+        "Linear noise reduction with NoiseXTerminator, Cosmic Clarity AI4, or GraXpert AI.",
+    "StarXTerminator oder StarNet++ v2 auf linearen Daten – sichert echte lineare Sterne für Schritt 9.":
+        "StarXTerminator or StarNet++ v2 on linear data – preserves true linear stars for Step 9.",
+    "z. B. %LOCALAPPDATA%\\siril\\cosmic_clarity": "e.g. %LOCALAPPDATA%\\siril\\cosmic_clarity",
+    "Cosmic Clarity Modelle (Ordner):": "Cosmic Clarity Models (Folder):",
+    "Cosmic Clarity GPU-Beschleunigung nutzen (CUDA / DirectML)":
+        "Use GPU acceleration for Cosmic Clarity (CUDA / DirectML)",
+    "Ordner…": "Folder…",
+    "Modell-Ordner wählen": "Select Models Directory",
+    "Auto-PSF erkennen (empfohlen)": "Auto-detect PSF (recommended)",
+    "PSF-Radius (1–8):": "PSF Radius (1–8):",
+    "Farbkanäle getrennt schärfen (R/G/B)": "Sharpen color channels separately (R/G/B)",
+    "Pre-Stretch erzwingen (lineare Daten)": "Force pre-stretch (linear / dark data)",
+    "▶ Cosmic Clarity Sharpen starten": "▶ Run Cosmic Clarity Sharpen",
+    "⬇ AI4-Modelle herunterladen (~2.4 GB)": "⬇ Download AI4 Models (~2.4 GB)",
+    "Luma-Stärke:": "Luma Strength:",
+    "Farb-Stärke:": "Color Strength:",
+    "Lite (schneller, weniger VRAM)": "Lite (faster, less VRAM)",
+    "Modell-Variante:": "Model Variant:",
+    "▶ Cosmic Clarity Denoise starten": "▶ Run Cosmic Clarity Denoise",
+    "GraXpert AI Denoise (extern, Free)": "GraXpert AI Denoise (external, Free)",
+    "Denoise-Stärke:": "Denoise Strength:",
+    "Sanft (0.45)": "Gentle (0.45)",
+    "Kräftig (0.85)": "Strong (0.85)",
+    "▶ GraXpert Denoise mit Regler starten": "▶ Run GraXpert Denoise with Slider",
+    "Lineare Sternentfernung (StarXTerminator)": "Linear Star Removal (StarXTerminator)",
+    "Lineare Sternentfernung (StarNet++ v2, Free)": "Linear Star Removal (StarNet++ v2, Free)",
+    "Nutzt <b>starnet++.exe</b> mit automatischem, exakt umkehrbarem MTF Pre-Stretch &amp; Unstretch.<br><br>"
+    "• Ergebnis bleibt vollständig <b>linear</b> für Schritt 7.<br>"
+    "• Echte lineare Sterne (<code>linear − sternlos</code>) werden automatisch für Schritt 9 gesichert.":
+        "Uses <b>starnet++.exe</b> with automatic, exactly invertible MTF pre-stretch &amp; unstretch.<br><br>"
+        "• Result stays fully <b>linear</b> for Step 7.<br>"
+        "• True linear stars (<code>linear − starless</code>) are saved automatically for Step 9.",
+    "▶ StarNet++ v2 (linear) starten": "▶ Run StarNet++ v2 (Linear)",
+    "⚠ onnxruntime fehlt (pip install onnxruntime-directml)": "⚠ onnxruntime missing (pip install onnxruntime-directml)",
+    "⚠ Sharpen-Modelle fehlen – Ordner in ⚙ wählen oder herunterladen":
+        "⚠ Sharpen models missing – set folder in ⚙ Settings or download",
+    "⚠ Denoise-Modelle fehlen – Ordner in ⚙ wählen oder herunterladen":
+        "⚠ Denoise models missing – set folder in ⚙ Settings or download",
+    "Cosmic Clarity AI4 Modelle herunterladen": "Download Cosmic Clarity AI4 Models",
+    "Möchtest du das Cosmic-Clarity-AI4-Archiv (~2.4 GB von HuggingFace) herunterladen und die Sharpen-/Denoise-Modelle hier installieren?\n\n{path}\n\n"
+    "(Tipp: Falls du Cosmic Clarity bereits in Siril nutzt, kannst du den Ordner einfach direkt in ⚙ Einstellungen auswählen!)":
+        "Download the Cosmic Clarity AI4 archive (~2.4 GB from HuggingFace) and install the Sharpen/Denoise ONNX models to:\n\n{path}\n\n"
+        "(Tip: If you already use Cosmic Clarity in Siril, simply pick that existing folder in ⚙ Settings!)",
+    "{n} ONNX-Modelle erfolgreich installiert!": "{n} ONNX models installed successfully!",
 }
 
 ABOUT_HTML_EN = """
@@ -395,6 +447,8 @@ It is provided without any warranty. License text:
   <li><b>VeraLux Suite</b> (HyperMetric Stretch v1.5.2, Curves v1.0.1, Revela v1.0.2, StarComposer v2.1.1, Alchemy)<br>
       Author: <b>Riccardo Paterniti (2025)</b> · License: <b>GPL-3.0-or-later</b><br>
       <a style="color:#8f96ff;" href="https://gitlab.com/free-astro/siril-scripts">gitlab.com/free-astro/siril-scripts</a></li><br>
+  <li><b>Cosmic Clarity AI4 Engine</b> (Sharpen &amp; Denoise ONNX inference, adapted from Cosmic Clarity AI4 for Siril)<br>
+      Siril adaptation: <b>Adrian Knagg-Baugh (2026)</b> · Models &amp; design: <b>Franklin Marek / SetiAstro</b> · License: <b>GPL-3.0-or-later</b></li><br>
   <li><b>Statistical Stretch v3.1.3</b> (Seti Astro Port: Lower-Half MAD, Luma Blend &amp; HDR Highlight Compress)<br>
       Author: <b>Cyril Richard / Seti Astro (2026)</b> · License: <b>GPL-3.0-or-later</b></li><br>
   <li><b>AutoGradientRemoval v1.1.0</b> (Multiscale background extraction with structure protection)<br>
@@ -413,6 +467,7 @@ It is provided without any warranty. License text:
 <ul>
   <li><b>BlurXTerminator, NoiseXTerminator, StarXTerminator (rc-astro CLI)</b> – Russell Croman / RC-Astro (commercial, separate license required)</li>
   <li><b>GraXpert</b> – Steffen Hirtle &amp; Contributors (GPL-3.0)</li>
+  <li><b>StarNet++ v2 CLI</b> – Nikita Misiura (freeware, installed separately)</li>
 </ul>
 
 <h3 style="color:#ffd978;">Open-Source Libraries Used</h3>

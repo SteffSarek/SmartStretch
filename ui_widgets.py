@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
 from i18n import SUPPORTED_LANGUAGES, get_about_html, t
 from logger_setup import get_logger
 
-APP_VERSION = "0.5"
+APP_VERSION = "0.6"
 
 STYLESHEET = """
 QMainWindow, QWidget {
@@ -75,9 +75,9 @@ STEP_INFO = [
     ("1. Dateien laden", "Draco-SHO-Datei, einzelnen Dualband-Stack (HO) oder zwei getrennte Stacks (SO + HO) öffnen."),
     ("2. Zuschnitt & Ausrichtung", "Stacking-Ränder per Hybrid Auto-Crop, Prozentwert oder freiem Rahmen entfernen und drehen."),
     ("3. Hintergrundabzug", "Gradienten mit integriertem AutoGradientRemoval oder optional GraXpert entfernen."),
-    ("4. Dekonvolution (BlurX)", "Lineare Schärfung für runde Sterne und feine Nebelstrukturen."),
-    ("5. Rauschreduzierung (NoiseX)", "Lineare Entrauschung vor dem Entsternen und Strecken."),
-    ("6. Sternentfernung (linear)", "StarXTerminator auf linearen Daten – sichert echte lineare Sterne für Schritt 9."),
+    ("4. Schärfen (BlurX / Cosmic Clarity)", "Lineare Schärfung mit BlurXTerminator oder kostenlosem Cosmic Clarity AI4."),
+    ("5. Entrauschen (NoiseX / CC / GraXpert)", "Lineare Entrauschung mit NoiseXTerminator, Cosmic Clarity AI4 oder GraXpert AI."),
+    ("6. Sternentfernung (linear)", "StarXTerminator oder StarNet++ v2 auf linearen Daten – sichert echte lineare Sterne für Schritt 9."),
     ("7. Strecken (HDR, Galerie & HMS)", "Optional Kern zähmen (HDR), 6er Stretch-Vergleich oder manuelles Feintuning mit VeraLux HMS & SAS."),
     ("8. Farbe, Paletten & Feinschliff", "Paletten-Tuner, stapelbarer Feinschliff, VeraLux Curves, Revela sowie BlurX & NoiseX."),
     ("9. Sterne einsetzen (StarComposer)", "VeraLux StarComposer v2.1.1 setzt die echten linearen Sterne zurück."),
@@ -401,10 +401,11 @@ class FloatSlider(QWidget):
 
 
 class SettingsDialog(QDialog):
-    def __init__(self, grax: str, rc: str, auto_cleanup: bool = True, language: str = "de", parent=None):
+    def __init__(self, grax: str, rc: str, auto_cleanup: bool = True, language: str = "de",
+                 starnet: str = "", cc_models_dir: str = "", cc_use_gpu: bool = True, parent=None):
         super().__init__(parent)
         self.setWindowTitle(t("SmartStretch – Einstellungen"))
-        self.resize(650, 240)
+        self.resize(680, 330)
         lay = QVBoxLayout(self)
         form = QFormLayout()
 
@@ -418,8 +419,18 @@ class SettingsDialog(QDialog):
 
         self.ed_rc = QLineEdit(rc)
         self.ed_grax = QLineEdit(grax)
-        form.addRow("rc-astro.exe (BlurX/NoiseX/StarX):", self._row(self.ed_rc))
-        form.addRow("GraXpert.exe (optional):", self._row(self.ed_grax))
+        self.ed_starnet = QLineEdit(starnet)
+        self.ed_cc_dir = QLineEdit(cc_models_dir)
+        self.ed_cc_dir.setPlaceholderText(t("z. B. %LOCALAPPDATA%\\siril\\cosmic_clarity"))
+
+        form.addRow("rc-astro.exe (BlurX/NoiseX/StarX):", self._row_file(self.ed_rc))
+        form.addRow("GraXpert.exe (optional, Free):", self._row_file(self.ed_grax))
+        form.addRow("starnet++.exe (optional, Free):", self._row_file(self.ed_starnet))
+        form.addRow(t("Cosmic Clarity Modelle (Ordner):"), self._row_dir(self.ed_cc_dir))
+
+        self.chk_cc_gpu = QCheckBox(t("Cosmic Clarity GPU-Beschleunigung nutzen (CUDA / DirectML)"))
+        self.chk_cc_gpu.setChecked(cc_use_gpu)
+        form.addRow(self.chk_cc_gpu)
 
         self.chk_cleanup = QCheckBox(t("Arbeitsordner (SmartStretch_work) beim Beenden automatisch aufräumen"))
         self.chk_cleanup.setChecked(auto_cleanup)
@@ -434,14 +445,25 @@ class SettingsDialog(QDialog):
     def selected_language(self) -> str:
         return str(self.cb_lang.currentData() or "de")
 
-    def _row(self, ed: QLineEdit) -> QWidget:
+    def _row_file(self, ed: QLineEdit) -> QWidget:
         w = QWidget(); h = QHBoxLayout(w); h.setContentsMargins(0, 0, 0, 0)
-        b = QPushButton(t("Wählen…")); b.clicked.connect(lambda: self._pick(ed))
+        b = QPushButton(t("Wählen…")); b.clicked.connect(lambda: self._pick_file(ed))
         h.addWidget(ed, 1); h.addWidget(b)
         return w
 
-    def _pick(self, ed: QLineEdit) -> None:
+    def _row_dir(self, ed: QLineEdit) -> QWidget:
+        w = QWidget(); h = QHBoxLayout(w); h.setContentsMargins(0, 0, 0, 0)
+        b = QPushButton(t("Ordner…")); b.clicked.connect(lambda: self._pick_dir(ed))
+        h.addWidget(ed, 1); h.addWidget(b)
+        return w
+
+    def _pick_file(self, ed: QLineEdit) -> None:
         p, _ = QFileDialog.getOpenFileName(self, t("Programm wählen"), ed.text(), t("Programme (*.exe);;Alle (*.*)"))
+        if p:
+            ed.setText(p)
+
+    def _pick_dir(self, ed: QLineEdit) -> None:
+        p = QFileDialog.getExistingDirectory(self, t("Modell-Ordner wählen"), ed.text())
         if p:
             ed.setText(p)
 

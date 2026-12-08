@@ -71,6 +71,8 @@ def get_about_html(app_version: str) -> str:
           <li><b>VeraLux Suite</b> (HyperMetric Stretch v1.5.2, Curves v1.0.1, Revela v1.0.2, StarComposer v2.1.1, Alchemy)<br>
               Autor: <b>Riccardo Paterniti (2025)</b> · Lizenz: <b>GPL-3.0-or-later</b><br>
               <a style="color:#8f96ff;" href="https://gitlab.com/free-astro/siril-scripts">gitlab.com/free-astro/siril-scripts</a></li><br>
+          <li><b>Cosmic Clarity AI4 Engine</b> (Sharpen &amp; Denoise ONNX-Inferenz, adaptiert aus Cosmic Clarity AI4 für Siril)<br>
+              Siril-Adaption: <b>Adrian Knagg-Baugh (2026)</b> · Modelle &amp; Design: <b>Franklin Marek / SetiAstro</b> · Lizenz: <b>GPL-3.0-or-later</b></li><br>
           <li><b>Statistical Stretch v3.1.3</b> (Seti Astro Port: Lower-Half-MAD, Luma-Blend &amp; HDR Highlight Compress)<br>
               Autor: <b>Cyril Richard / Seti Astro (2026)</b> · Lizenz: <b>GPL-3.0-or-later</b></li><br>
           <li><b>AutoGradientRemoval v1.1.0</b> (Multiskalen-Hintergrundabzug mit Strukturschutz)<br>
@@ -89,8 +91,9 @@ def get_about_html(app_version: str) -> str:
         <ul>
           <li><b>BlurXTerminator, NoiseXTerminator, StarXTerminator (rc-astro CLI)</b> – Russell Croman / RC-Astro (kommerziell, eigene Lizenz erforderlich)</li>
           <li><b>GraXpert</b> – Steffen Hirtle &amp; Mitwirkende (GPL-3.0)</li>
+          <li><b>StarNet++ v2 CLI</b> – Nikita Misiura (Freeware, separat installiert)</li>
         </ul>
 
         <h3 style="color:#ffd978;">Verwendete Open-Source-Bibliotheken</h3>
-        <p style="color:#b8bcd4;">PySide6 / Qt (LGPL-3.0), NumPy, SciPy, Astropy, tifffile (BSD-3), OpenCV (Apache-2.0).</p>
+        <p style="color:#b8bcd4;">PySide6 / Qt (LGPL-3.0), NumPy, SciPy, Astropy, tifffile (BSD-3), OpenCV (Apache-2.0), ONNX Runtime (MIT).</p>
     """

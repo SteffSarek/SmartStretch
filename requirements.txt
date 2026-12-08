@@ -7,6 +7,7 @@ scipy>=1.11.0
 astropy>=6.0.0
 tifffile>=2023.7.10
 opencv-python-headless>=4.8.0
+onnxruntime-directml>=1.17.0
 
 # Optional fuer den Windows .exe-Build (wird von build_exe.bat automatisch geprueft):
 # pyinstaller>=6.6.0
