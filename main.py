@@ -1454,6 +1454,106 @@ class MainWindow(QMainWindow):
 
         self._run_async(work, done)
 
+    def _run_polish_cc_denoise(self) -> None:
+        if self.ho_img is None:
+            return
+        var_map = {0: "full", 1: "lite", 2: "walking"}
+        p = CCDenoiseParams(
+            mode="full",
+            strength=self.sl_p_ccd_luma.value(),
+            color_strength=self.sl_p_ccd_col.value(),
+            variant=var_map.get(self.cb_p_ccd_var.currentIndex(), "full"),
+            temp_stretch=False,
+            use_gpu=self.cc_use_gpu,
+        )
+        mdir, img = Path(self.cc_models_dir), self.ho_img
+
+        def done(res):
+            if self.chk_nbn_live.isChecked():
+                self.chk_nbn_live.setChecked(False)
+            self._set_workspace_images(res, None, f"Polish Cosmic Clarity Denoise ({p.variant})", 7)
+            self._cv_refresh_histograms()
+
+        self._run_async(
+            lambda log, prog, c: cc_denoise(img, p, mdir, progress=prog, log=log, is_cancelled=c),
+            done,
+        )
+
+    def _run_polish_graxpert_denoise(self) -> None:
+        if self.ho_img is None or self.work_dir is None:
+            return
+        exe, wd, img = self.graxpert_path, self.work_dir, self.ho_img
+        strength = self.sl_p_grax_dn.value()
+
+        def work(log, prog, cancelled):
+            wd.mkdir(parents=True, exist_ok=True)
+            in_p = wd / "tmp_p_grax_dn_in.fits"; write_fits(img, in_p)
+            out_p = run_graxpert_denoise(exe, in_p, wd / "tmp_p_grax_dn_out", strength, log, cancelled)
+            return read_fits(out_p)
+
+        def done(res):
+            if self.chk_nbn_live.isChecked():
+                self.chk_nbn_live.setChecked(False)
+            self._set_workspace_images(res, None, f"Polish GraXpert Denoise ({strength:.2f})", 7)
+            self._cv_refresh_histograms()
+
+        self._run_async(work, done)
+
+    def _run_polish_cc_sharpen(self) -> None:
+        if self.ho_img is None:
+            return
+        ns = self.sl_p_ccs_ns.value()
+        p = CCSharpenParams(
+            mode="Non-Stellar Only",
+            stellar_amount=0.0,
+            nonstellar_amount=ns,
+            auto_psf=True,
+            temp_stretch=False,
+            use_gpu=self.cc_use_gpu,
+        )
+        mdir, img = Path(self.cc_models_dir), self.ho_img
+
+        def done(res):
+            if self.chk_nbn_live.isChecked():
+                self.chk_nbn_live.setChecked(False)
+            self._set_workspace_images(res, None, f"Polish Cosmic Clarity Sharpen ({ns:.2f})", 7)
+            self._cv_refresh_histograms()
+
+        self._run_async(
+            lambda log, prog, c: cc_sharpen(img, p, mdir, progress=prog, log=log, is_cancelled=c),
+            done,
+        )
+
+    def _run_final_cc_sharpen(self, st: float, ns: float) -> None:
+        if self.ho_img is None:
+            return
+        mdir = Path(self.cc_models_dir)
+        ho, stars, bal, sp = self.ho_img, self.linear_stars, self.stars_balance, copy.deepcopy(self.sc_params)
+        mode = "Both" if (st > 0.005 and ns > 0.005) else ("Stellar Only" if st > 0.005 else "Non-Stellar Only")
+        p = CCSharpenParams(
+            mode=mode,
+            stellar_amount=st,
+            nonstellar_amount=ns,
+            auto_psf=True,
+            temp_stretch=False,
+            use_gpu=self.cc_use_gpu,
+        )
+
+        def work(log, prog, cancelled):
+            if stars is not None and stars.width == ho.width and stars.height == ho.height:
+                log("Combining nebula + stars for final Cosmic Clarity pass…")
+                src, _ = render_star_composer(ho, stars, bal, sp)
+            else:
+                src = ho
+            return cc_sharpen(src, p, mdir, progress=prog, log=log, is_cancelled=cancelled)
+
+        def done(res):
+            self.linear_stars = self.linear_stars_display = self.linear_stars_small = None
+            self._stars_ver += 1
+            self._set_workspace_images(res, None, f"Final Cosmic Clarity ({st:.2f}/{ns:.2f})", 9)
+
+        self._run_async(work, done)
+
     # --- Schritt 7: Kern zähmen (HDR), 6er Stretch-Galerie, VeraLux HMS & Statistical Stretch ---
     def _update_hdr_info(self) -> None:
         if self.ho_small is None:

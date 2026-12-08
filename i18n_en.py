@@ -431,6 +431,13 @@ EN_STRINGS: dict[str, str] = {
         "Download the Cosmic Clarity AI4 archive (~2.4 GB from HuggingFace) and install the Sharpen/Denoise ONNX models to:\n\n{path}\n\n"
         "(Tip: If you already use Cosmic Clarity in Siril, simply pick that existing folder in ⚙ Settings!)",
     "{n} ONNX-Modelle erfolgreich installiert!": "{n} ONNX models installed successfully!",
+    "Cosmic Clarity AI4 Denoise (Nach-Entrauschen)": "Cosmic Clarity AI4 Denoise (Post-Denoise)",
+    "▶ Cosmic Clarity Denoise anwenden": "▶ Apply Cosmic Clarity Denoise",
+    "GraXpert AI Denoise (extern)": "GraXpert AI Denoise (external)",
+    "▶ GraXpert Denoise anwenden": "▶ Apply GraXpert Denoise",
+    "Cosmic Clarity AI4 Sharpen (Nebel-Nachschärfung)": "Cosmic Clarity AI4 Sharpen (Nebula Sharpening)",
+    "▶ Cosmic Clarity auf Nebel anwenden": "▶ Apply Cosmic Clarity to Nebula",
+    "Letzter Schliff (Schärfen)": "Final Touch (Sharpening)",
 }
 
 ABOUT_HTML_EN = """

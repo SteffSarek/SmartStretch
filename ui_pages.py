@@ -733,8 +733,12 @@ def _page_8_polish(win) -> QWidget:
     lrev.addWidget(gr2); lrev.addStretch(1)
     win.polish_tabs.addTab(t_rev, "Revela")
 
-    # Tab 5: BlurX / NoiseX im Feinschliff
-    t_rc = QWidget(); lrc = QVBoxLayout(t_rc)
+    # Tab 5: KI Nach-Entrauschen & Nachschärfen (RC-Astro & Free: Cosmic Clarity / GraXpert)
+    t_rc = QWidget(); lrc = QVBoxLayout(t_rc); lrc.setContentsMargins(4, 4, 4, 4)
+    ai_tabs = QTabWidget()
+
+    # Sub-Tab 0: RC-Astro (NoiseX / BlurX)
+    t_rc_sub = QWidget(); lrcs = QVBoxLayout(t_rc_sub)
     gn = QGroupBox(t("NoiseXTerminator (Nach-Entrauschen)")); fn = QFormLayout(gn)
     win.sl_p_nxt_dn = FloatSlider(0.0, 1.0, 0.55, 2)
     win.sl_p_nxt_dt = FloatSlider(0.0, 1.0, 0.15, 2)
@@ -745,14 +749,41 @@ def _page_8_polish(win) -> QWidget:
     r_np.addWidget(b_nl); r_np.addWidget(b_nm); fn.addRow(r_np)
     b_ngo = QPushButton(t("▶ NoiseX mit Reglerwerten starten"))
     b_ngo.clicked.connect(lambda: win._run_nxt(win.sl_p_nxt_dn.value(), win.sl_p_nxt_dt.value(), "Polish NoiseX", 7))
-    fn.addRow(b_ngo); lrc.addWidget(gn)
+    fn.addRow(b_ngo); lrcs.addWidget(gn)
 
     gb = QGroupBox(t("BlurXTerminator (Nebel-Nachschärfung)")); fb = QFormLayout(gb)
     win.sl_p_bxt_ns = FloatSlider(0.0, 1.0, 0.35, 2); fb.addRow(t("Nicht-Sterne schärfen:"), win.sl_p_bxt_ns)
     b_bgo = QPushButton(t("▶ BlurX auf Nebel anwenden")); b_bgo.setObjectName("PrimaryBtn")
     b_bgo.clicked.connect(lambda: win._run_bxt(0.0, 0.0, win.sl_p_bxt_ns.value(), True, 2.0, "Polish BlurX", 7))
-    fb.addRow(b_bgo); lrc.addWidget(gb); lrc.addStretch(1)
-    win.polish_tabs.addTab(t_rc, "BlurX / NoiseX")
+    fb.addRow(b_bgo); lrcs.addWidget(gb); lrcs.addStretch(1)
+    ai_tabs.addTab(t_rc_sub, "RC-Astro")
+
+    # Sub-Tab 1: Free (Cosmic Clarity AI4 & GraXpert AI)
+    t_fr_sub = QWidget(); lfrs = QVBoxLayout(t_fr_sub)
+    gf_dn = QGroupBox(t("Cosmic Clarity AI4 Denoise (Nach-Entrauschen)")); ff_dn = QFormLayout(gf_dn)
+    win.sl_p_ccd_luma = FloatSlider(0.0, 1.0, 0.45, 2); ff_dn.addRow(t("Luma-Stärke:"), win.sl_p_ccd_luma)
+    win.sl_p_ccd_col = FloatSlider(0.0, 1.0, 0.45, 2); ff_dn.addRow(t("Farb-Stärke:"), win.sl_p_ccd_col)
+    win.cb_p_ccd_var = QComboBox(); win.cb_p_ccd_var.addItems(["Full", t("Lite (schneller, weniger VRAM)"), "Walking Noise"])
+    ff_dn.addRow(t("Modell-Variante:"), win.cb_p_ccd_var)
+    b_p_ccd = QPushButton(t("▶ Cosmic Clarity Denoise anwenden")); b_p_ccd.setObjectName("GoldBtn")
+    b_p_ccd.clicked.connect(win._run_polish_cc_denoise); ff_dn.addRow(b_p_ccd)
+    lfrs.addWidget(gf_dn)
+
+    gf_gx = QGroupBox(t("GraXpert AI Denoise (extern)")); ff_gx = QFormLayout(gf_gx)
+    win.sl_p_grax_dn = FloatSlider(0.0, 1.0, 0.50, 2); ff_gx.addRow(t("Denoise-Stärke:"), win.sl_p_grax_dn)
+    b_p_gx = QPushButton(t("▶ GraXpert Denoise anwenden"))
+    b_p_gx.clicked.connect(win._run_polish_graxpert_denoise); ff_gx.addRow(b_p_gx)
+    lfrs.addWidget(gf_gx)
+
+    gf_sh = QGroupBox(t("Cosmic Clarity AI4 Sharpen (Nebel-Nachschärfung)")); ff_sh = QFormLayout(gf_sh)
+    win.sl_p_ccs_ns = FloatSlider(0.0, 1.0, 0.35, 2); ff_sh.addRow(t("Nicht-Sterne schärfen:"), win.sl_p_ccs_ns)
+    b_p_ccs = QPushButton(t("▶ Cosmic Clarity auf Nebel anwenden")); b_p_ccs.setObjectName("PrimaryBtn")
+    b_p_ccs.clicked.connect(win._run_polish_cc_sharpen); ff_sh.addRow(b_p_ccs)
+    lfrs.addWidget(gf_sh); lfrs.addStretch(1)
+    ai_tabs.addTab(t_fr_sub, "Cosmic Clarity / GraXpert (Free)")
+
+    lrc.addWidget(ai_tabs)
+    win.polish_tabs.addTab(t_rc, "AI Denoise / Sharpen")
 
     win.polish_tabs.currentChanged.connect(lambda _: win.refresh_view())
     lay.addWidget(win.polish_tabs)
@@ -810,7 +841,10 @@ def _page_10_export(win) -> QWidget:
     r_ca.addWidget(b_ok); r_ca.addWidget(b_cl); g1l.addLayout(r_ca)
     lay.addWidget(g1)
 
-    gb = QGroupBox(t("Letzter Schliff (BlurXTerminator)")); fb = QFormLayout(gb)
+    gb = QGroupBox(t("Letzter Schliff (Schärfen)")); gbl = QVBoxLayout(gb)
+    exp_tabs = QTabWidget()
+
+    t_ebxt = QWidget(); fb = QFormLayout(t_ebxt)
     win.sl_exp_bxt_st = FloatSlider(0.0, 0.50, 0.15, 2)
     win.sl_exp_bxt_ha = FloatSlider(-0.50, 0.50, 0.00, 2)
     win.sl_exp_bxt_ns = FloatSlider(0.0, 0.80, 0.25, 2)
@@ -822,6 +856,21 @@ def _page_10_export(win) -> QWidget:
     b_bn = QPushButton(t("▶ Mit Reglern anwenden")); b_bn.setObjectName("GoldBtn")
     b_bn.clicked.connect(lambda: win._run_final_bxt(win.sl_exp_bxt_st.value(), win.sl_exp_bxt_ha.value(), win.sl_exp_bxt_ns.value()))
     r_bp.addWidget(b_bs); r_bp.addWidget(b_bn); fb.addRow(r_bp)
+    exp_tabs.addTab(t_ebxt, "BlurXTerminator")
+
+    t_ecc = QWidget(); fc = QFormLayout(t_ecc)
+    win.sl_exp_cc_st = FloatSlider(0.0, 0.80, 0.20, 2)
+    win.sl_exp_cc_ns = FloatSlider(0.0, 0.80, 0.25, 2)
+    fc.addRow(t("Sterne schärfen:"), win.sl_exp_cc_st)
+    fc.addRow(t("Nebel / Detail:"), win.sl_exp_cc_ns)
+    r_cp = QHBoxLayout()
+    b_cs = QPushButton(t("Sanft")); b_cs.clicked.connect(lambda: win._run_final_cc_sharpen(0.15, 0.15))
+    b_cn = QPushButton(t("▶ Mit Reglern anwenden")); b_cn.setObjectName("GoldBtn")
+    b_cn.clicked.connect(lambda: win._run_final_cc_sharpen(win.sl_exp_cc_st.value(), win.sl_exp_cc_ns.value()))
+    r_cp.addWidget(b_cs); r_cp.addWidget(b_cn); fc.addRow(r_cp)
+    exp_tabs.addTab(t_ecc, "Cosmic Clarity (Free)")
+
+    gbl.addWidget(exp_tabs)
     lay.addWidget(gb)
 
     g2 = QGroupBox(t("Fertiges Bild speichern")); g2l = QGridLayout(g2)
