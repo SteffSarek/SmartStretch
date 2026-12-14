@@ -40,7 +40,7 @@ CurvesCore = HMSParams = NBNParams = StarComposerParams = TameCoreParams = None
 STRETCH_PRESETS = analyze_core_hdr = apply_nbn = apply_stretch_preset = crop_by_aspect = None
 extract_sho_lines = field_white_balance = hms_auto_solve = hms_stretch = None
 linear_background_neutralize = linear_star_white_balance = None
-render_star_composer = tame_core_hdr = None
+largest_rotated_crop = render_star_composer = rotate_free = tame_core_hdr = None
 HistoryBrowserDialog = HistoryManager = cleanup_work_dir = build_all_pages = StretchGalleryWidget = None
 
 
@@ -66,7 +66,7 @@ def load_heavy_modules(splash: NebulaSplash) -> None:
     global STRETCH_PRESETS, analyze_core_hdr, apply_nbn, apply_stretch_preset, crop_by_aspect
     global extract_sho_lines, field_white_balance, hms_auto_solve, hms_stretch
     global linear_background_neutralize, linear_star_white_balance
-    global render_star_composer, tame_core_hdr
+    global largest_rotated_crop, render_star_composer, rotate_free, tame_core_hdr
     global HistoryBrowserDialog, HistoryManager, cleanup_work_dir, build_all_pages, StretchGalleryWidget
 
     splash.set_progress(18, t("Lade NumPy & OpenCV…"))
@@ -117,6 +117,7 @@ def load_heavy_modules(splash: NebulaSplash) -> None:
     hms_auto_solve, hms_stretch = ve.hms_auto_solve, ve.hms_stretch
     linear_background_neutralize = ve.linear_background_neutralize
     linear_star_white_balance = ve.linear_star_white_balance
+    largest_rotated_crop, rotate_free = ve.largest_rotated_crop, ve.rotate_free
     render_star_composer, tame_core_hdr = ve.render_star_composer, ve.tame_core_hdr
 
     splash.set_progress(88, t("Starte Oberfläche…"))
@@ -172,6 +173,7 @@ class MainWindow(QMainWindow):
         self.current_step = 0
         self.completed_steps: set[int] = set()
         self.pending_crop = CropRect()
+        self.pending_angle: float = 0.0
         self._space_before = False
         self._show_bg_model = False
         self.active_thread: Optional[TaskThread] = None
@@ -342,6 +344,7 @@ class MainWindow(QMainWindow):
         self.viewer = ImageViewer()
         self.viewer.pixelClicked.connect(self._on_viewer_clicked)
         self.viewer.cropDrawn.connect(self._on_free_crop_drawn)
+        self.viewer.angleChanged.connect(lambda a: self._set_pending_angle(a, from_ui=False))
 
         self.stretch_gallery = StretchGalleryWidget()
         self.stretch_gallery.presetChosen.connect(self._apply_gallery_stretch)
@@ -647,9 +650,10 @@ class MainWindow(QMainWindow):
         self.log(f"Detected {product.upper()} flags: " + ", ".join(f"{p['flag']} ({p.get('type')})" for p in params if p.get("flag")))
 
     def _check_pending_crop_before_leave(self, target_step: int) -> bool:
-        """Warnt, falls ein Zuschnitt ausgewählt, aber noch nicht angewendet wurde."""
+        """Warnt, falls ein Zuschnitt oder eine Drehung ausgewählt, aber noch nicht angewendet wurde."""
+        has_pending = (not self.pending_crop.is_empty) or (abs(self.pending_angle) >= 0.05)
         if (self.ho_img is None or self.current_step not in (1, 9)
-                or target_step == self.current_step or self.pending_crop.is_empty):
+                or target_step == self.current_step or not has_pending):
             return True
         r = self.pending_crop
         box = QMessageBox(self)
@@ -761,6 +765,9 @@ class MainWindow(QMainWindow):
                     b.setChecked(False)
             self.viewer.set_free_crop_mode(False)
             self.viewer.set_crop_overlay(None)
+            self.viewer.set_rotation_preview(0.0)
+        else:
+            self.viewer.set_rotation_preview(self.pending_angle)
         if idx != 2 and self._show_bg_model:
             self.btn_show_bg.setChecked(False)
         if idx == 6:
@@ -1152,29 +1159,52 @@ class MainWindow(QMainWindow):
             self.logger.exception("Fehler beim Laden der zwei Stacks (%s, %s)", p_so, p_ho)
             QMessageBox.critical(self, t("Fehler"), str(e))
 
-    def _set_crop_spins(self, r) -> None:
+    def _set_crop_spins(self, r, update_overlay: bool = True) -> None:
         self.pending_crop = r
         for sp, val in ((self.sp_cl, r.left), (self.sp_ct, r.top), (self.sp_cr, r.right), (self.sp_cb, r.bottom)):
             sp.blockSignals(True); sp.setValue(val); sp.blockSignals(False)
-        self.viewer.set_crop_overlay(r)
+        if update_overlay:
+            self.viewer.set_crop_overlay(r)
 
     def _on_crop_spin(self, attr: str, val: int) -> None:
         setattr(self.pending_crop, attr, val); self.viewer.set_crop_overlay(self.pending_crop)
 
+    def _on_crop_lock_changed(self, ratio) -> None:
+        for cb in (self.cb_crop_lock, self.cb_exp_lock):
+            idx = cb.findData(ratio)
+            if idx >= 0 and cb.currentIndex() != idx:
+                cb.blockSignals(True); cb.setCurrentIndex(idx); cb.blockSignals(False)
+        self.viewer.set_aspect_lock(ratio)
+
+    def _set_pending_angle(self, angle_deg: float, from_ui: bool = False) -> None:
+        ang = max(-45.0, min(45.0, round(float(angle_deg), 1)))
+        self.pending_angle = ang
+        for sl in (self.sl_crop_angle, self.sl_exp_angle):
+            if abs(sl.value() - ang) > 1e-3:
+                sl.setValue(ang, emit=False)
+        self.viewer.set_rotation_preview(ang)
+        # Wenn ohne Rahmen gedreht wird, automatisch größtes eckenfreies Rechteck aufspannen
+        if self.ho_img is not None and abs(ang) >= 0.1 and self.pending_crop.is_empty:
+            self._set_crop_spins(largest_rotated_crop(self.ho_img.width, self.ho_img.height, ang))
+
     def _toggle_free_crop(self, on: bool) -> None:
         self.viewer.set_free_crop_mode(on)
         if on:
-            self.log("Free crop active: drag a rectangle directly on the image.")
+            self.log("Free crop active: drag to draw, pull corners/edges to resize, drag outside to rotate.")
 
     def _on_free_crop_drawn(self, l: int, t_px: int, r: int, b: int) -> None:
-        self._set_crop_spins(CropRect(l, t_px, r, b))
-        for btn in (self.btn_free_crop, self.btn_exp_crop):
-            if btn.isChecked():
-                btn.setChecked(False)
-        self.log(f"Crop selection: L={l}, T={t_px}, R={r}, B={b} px")
+        # Live-Update der Spinboxen ohne Overlay zurückzusetzen (Rahmen bleibt direkt weiter ziehbar!)
+        self._set_crop_spins(CropRect(l, t_px, r, b), update_overlay=False)
 
     def _clear_pending_crop(self) -> None:
         self._set_crop_spins(CropRect())
+        self.pending_angle = 0.0
+        for sl in (self.sl_crop_angle, self.sl_exp_angle):
+            sl.setValue(0.0, emit=False)
+        self.viewer.set_rotation_preview(0.0)
+        for btn in (self.btn_free_crop, self.btn_exp_crop):
+            if btn.isChecked():
+                btn.setChecked(False)
 
     def _crop_auto_detect(self) -> None:
         if self.ho_img is None:
@@ -1200,24 +1230,40 @@ class MainWindow(QMainWindow):
         self._apply_pending_crop(step_idx=step_idx, label=f"Aspect {int(rw)}:{int(rh)}")
 
     def _apply_pending_crop(self, step_idx: int, label: Optional[str] = None) -> None:
-        if self.ho_img is None or self.pending_crop.is_empty:
-            self.log("No crop selected (all margins are 0).")
+        if self.ho_img is None:
             return
+        ang = self.pending_angle
         r = CropRect(self.pending_crop.left, self.pending_crop.top, self.pending_crop.right, self.pending_crop.bottom)
-        ho2 = apply_crop(self.ho_img, r)
-        so2 = apply_crop(self.so_img, r) if self.so_img is not None else None
+        if r.is_empty and abs(ang) < 0.05:
+            self.log("No crop or rotation selected.")
+            return
+
+        def _xform(im):
+            if abs(ang) >= 0.05:
+                im = rotate_free(im, ang)
+            if not r.is_empty:
+                im = apply_crop(im, r)
+            return im
+
+        ho2 = _xform(self.ho_img)
+        so2 = _xform(self.so_img) if self.so_img is not None else None
         if self.linear_stars is not None:
-            self.linear_stars = apply_crop(self.linear_stars, r)
+            self.linear_stars = _xform(self.linear_stars)
             self.linear_stars_display = resize_proxy(self.linear_stars, DISPLAY_SIDE)
             self.linear_stars_small = resize_proxy(self.linear_stars_display, LIVE_PROXY_SIDE)
             self._stars_ver += 1
         if self.lines_full is not None:
             S, H, O = self.lines_full
-            tmp = apply_crop(AstroImage(data=np.stack([S, H, O], axis=0), header=self.ho_img.header), r)
+            tmp = _xform(AstroImage(data=np.stack([S, H, O], axis=0), header=self.ho_img.header))
             self.lines_full = (tmp.data[0], tmp.data[1], tmp.data[2])
             self._lines_ver += 1; self._build_small_lines()
-        self._set_crop_spins(CropRect())
-        self._set_workspace_images(ho2, so2, label or f"Crop ({ho2.width}×{ho2.height})", step_idx, force_fit=True)
+
+        self._clear_pending_crop()
+        if label is None:
+            ang_txt = f"Rot {ang:+.1f}°" if abs(ang) >= 0.05 else ""
+            cr_txt = f"Crop ({ho2.width}×{ho2.height})" if not r.is_empty else ""
+            label = " + ".join(x for x in (ang_txt, cr_txt) if x)
+        self._set_workspace_images(ho2, so2, label, step_idx, force_fit=True)
 
     def _apply_geom(self, label: str, fn: Callable) -> None:
         if self.ho_img is None:
@@ -2295,6 +2341,10 @@ class MainWindow(QMainWindow):
         super().changeEvent(event)
 
     def keyPressEvent(self, event) -> None:
+        if event.key() == Qt.Key_Escape and self.current_step in (1, 9):
+            if not self.pending_crop.is_empty or abs(self.pending_angle) >= 0.05:
+                self._clear_pending_crop()
+                return
         if event.key() == Qt.Key_Space and not event.isAutoRepeat():
             if not isinstance(self.focusWidget(), (QLineEdit, QPlainTextEdit)):
                 self._space_before = True

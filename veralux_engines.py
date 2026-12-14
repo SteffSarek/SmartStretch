@@ -63,6 +63,49 @@ def rotate_image(img: AstroImage, clockwise: bool) -> AstroImage:
     return AstroImage(data=np.ascontiguousarray(d), header=img.header)
 
 
+def rotate_free(img: AstroImage, angle_deg: float) -> AstroImage:
+    """Dreht das Bild frei um seinen Mittelpunkt (im Uhrzeigersinn, exakt passend zur Qt-Vorschau)."""
+    if abs(angle_deg) < 1e-3:
+        return img
+    h, w = img.height, img.width
+    # OpenCV dreht mathematisch positiv (CCW), Qt setRotation dreht im Uhrzeigersinn (CW) -> -angle_deg
+    M = cv2.getRotationMatrix2D((w / 2.0, h / 2.0), -float(angle_deg), 1.0)
+    out = np.empty_like(img.data, dtype=np.float32)
+    for c in range(img.channels):
+        warped = cv2.warpAffine(
+            img.data[c].astype(np.float32, copy=False), M, (w, h),
+            flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_CONSTANT, borderValue=0.0,
+        )
+        out[c] = np.clip(warped, 0.0, 1.0)
+    return AstroImage(data=np.ascontiguousarray(out, dtype=np.float32), header=img.header)
+
+
+def largest_rotated_crop(width: int, height: int, angle_deg: float) -> CropRect:
+    """Berechnet das größte achsenparallele Innenrechteck ohne schwarze Ecken nach freier Rotation."""
+    a = abs(math.radians(angle_deg)) % math.pi
+    if a > math.pi * 0.5:
+        a = math.pi - a
+    if a < 1e-5 or width < 4 or height < 4:
+        return CropRect()
+
+    w, h = float(width), float(height)
+    side_long, side_short = (w, h) if w >= h else (h, w)
+    sin_a, cos_a = math.sin(a), math.cos(a)
+    if side_short <= 2.0 * sin_a * cos_a * side_long or abs(sin_a - cos_a) < 1e-9:
+        x = 0.5 * side_short
+        wr, hr = (x / sin_a, x / cos_a) if w >= h else (x / cos_a, x / sin_a)
+    else:
+        cos_2a = cos_a * cos_a - sin_a * sin_a
+        wr = (w * cos_a - h * sin_a) / cos_2a
+        hr = (h * cos_a - w * sin_a) / cos_2a
+
+    wr = max(2.0, min(w, wr))
+    hr = max(2.0, min(h, hr))
+    dx = max(0, int(math.ceil((w - wr) * 0.5)))
+    dy = max(0, int(math.ceil((h - hr) * 0.5)))
+    return CropRect(left=dx, top=dy, right=dx, bottom=dy)
+
+
 def crop_by_aspect(width: int, height: int, ratio_w: float, ratio_h: float) -> CropRect:
     target = ratio_w / ratio_h
     cur = width / max(1.0, float(height))

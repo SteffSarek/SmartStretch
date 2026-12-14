@@ -461,6 +461,16 @@ EN_STRINGS: dict[str, str] = {
     "💾 Speichern": "💾 Save",
     "Aktuellen Bildstand sofort speichern (FITS / TIFF / PNG / JPEG)": "Save current image state (FITS / TIFF / PNG / JPEG)",
     "Stand speichern": "Save State",
+
+    # --- Interactive Crop & Free Rotation ---
+    "Freier Zuschnitt & Rotation": "Free Crop & Rotation",
+    "Frei": "Free",
+    "Verhältnis-Sperre:": "Aspect Lock:",
+    "Drehwinkel auf 0° zurücksetzen": "Reset rotation angle to 0°",
+    "Drehwinkel (°):": "Rotation (°):",
+    "Ecken/Kanten ziehen ändert die Größe, innen verschiebt, knapp außerhalb dreht das Bild live.":
+        "Drag corners/edges to resize, drag inside to move, drag just outside to rotate live.",
+    "Feinzuschnitt & Rotation vor dem Export": "Final Crop & Rotation before Export",
 }
 
 ABOUT_HTML_EN = """

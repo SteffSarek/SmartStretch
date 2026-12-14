@@ -83,11 +83,28 @@ def _page_2_crop(win) -> QWidget:
         row_pct.addWidget(b)
     g1l.addLayout(row_pct); lay.addWidget(g1)
 
-    g2 = QGroupBox(t("Freier Zuschnitt")); g2l = QVBoxLayout(g2)
+    g2 = QGroupBox(t("Freier Zuschnitt & Rotation")); g2l = QVBoxLayout(g2)
     win.btn_free_crop = QPushButton(t("✂ Rahmen direkt im Bild aufziehen"))
     win.btn_free_crop.setCheckable(True); win.btn_free_crop.setObjectName("PrimaryBtn")
     win.btn_free_crop.toggled.connect(win._toggle_free_crop)
     g2l.addWidget(win.btn_free_crop)
+
+    f_cr = QFormLayout()
+    win.cb_crop_lock = QComboBox()
+    for lbl, val in ((t("Frei"), None), ("1:1", 1.0), ("3:2", 1.5), ("4:3", 4.0 / 3.0),
+                     ("16:9", 16.0 / 9.0), ("4:5", 0.8), ("9:16", 9.0 / 16.0)):
+        win.cb_crop_lock.addItem(lbl, val)
+    win.cb_crop_lock.currentIndexChanged.connect(lambda _: win._on_crop_lock_changed(win.cb_crop_lock.currentData()))
+    f_cr.addRow(t("Verhältnis-Sperre:"), win.cb_crop_lock)
+
+    r_ang = QHBoxLayout()
+    win.sl_crop_angle = FloatSlider(-45.0, 45.0, 0.0, 1)
+    win.sl_crop_angle.valueChanged.connect(lambda v: win._set_pending_angle(v, from_ui=True))
+    b_ang0 = QPushButton("↺"); b_ang0.setFixedWidth(34); b_ang0.setToolTip(t("Drehwinkel auf 0° zurücksetzen"))
+    b_ang0.clicked.connect(lambda: win._set_pending_angle(0.0, from_ui=False))
+    r_ang.addWidget(win.sl_crop_angle, 1); r_ang.addWidget(b_ang0)
+    f_cr.addRow(t("Drehwinkel (°):"), r_ang)
+    g2l.addLayout(f_cr)
 
     grid_px = QGridLayout()
     win.sp_cl, win.sp_ct, win.sp_cr, win.sp_cb = [QSpinBox() for _ in range(4)]
@@ -99,9 +116,16 @@ def _page_2_crop(win) -> QWidget:
         grid_px.addWidget(sp, i // 2, (i % 2) * 2 + 1)
     g2l.addLayout(grid_px)
 
+    lbl_cr_tip = QLabel(t("Ecken/Kanten ziehen ändert die Größe, innen verschiebt, knapp außerhalb dreht das Bild live."))
+    lbl_cr_tip.setWordWrap(True); lbl_cr_tip.setStyleSheet("color: #9ea3be; font-size: 8.8pt;")
+    g2l.addWidget(lbl_cr_tip)
+
+    r_ca2 = QHBoxLayout()
     b_apply = QPushButton(t("✔ Zuschnitt anwenden")); b_apply.setObjectName("GreenBtn")
     b_apply.clicked.connect(lambda: win._apply_pending_crop(step_idx=1))
-    g2l.addWidget(b_apply); lay.addWidget(g2)
+    b_clr2 = QPushButton(t("✕ Verwerfen")); b_clr2.clicked.connect(win._clear_pending_crop)
+    r_ca2.addWidget(b_apply, 1); r_ca2.addWidget(b_clr2)
+    g2l.addLayout(r_ca2); lay.addWidget(g2)
 
     g3 = QGroupBox(t("Seitenverhältnis")); g3l = QGridLayout(g3)
     for i, (txt, rw, rh) in enumerate((("1:1", 1, 1), ("16:9", 16, 9), ("4:5", 4, 5), ("3:2", 3, 2), ("4:3", 4, 3), ("9:16", 9, 16))):
@@ -823,11 +847,28 @@ def _page_9_starcomposer(win) -> QWidget:
 
 def _page_10_export(win) -> QWidget:
     w = QWidget(); lay = QVBoxLayout(w)
-    g1 = QGroupBox(t("Feinzuschnitt vor dem Export")); g1l = QVBoxLayout(g1)
+    g1 = QGroupBox(t("Feinzuschnitt & Rotation vor dem Export")); g1l = QVBoxLayout(g1)
     win.btn_exp_crop = QPushButton(t("✂ Freien Zuschnitt im Bild aufziehen"))
     win.btn_exp_crop.setCheckable(True); win.btn_exp_crop.setObjectName("PrimaryBtn")
     win.btn_exp_crop.toggled.connect(win._toggle_free_crop)
     g1l.addWidget(win.btn_exp_crop)
+
+    f_ec = QFormLayout()
+    win.cb_exp_lock = QComboBox()
+    for lbl, val in ((t("Frei"), None), ("1:1", 1.0), ("3:2", 1.5), ("4:3", 4.0 / 3.0),
+                     ("16:9", 16.0 / 9.0), ("4:5", 0.8), ("9:16", 9.0 / 16.0)):
+        win.cb_exp_lock.addItem(lbl, val)
+    win.cb_exp_lock.currentIndexChanged.connect(lambda _: win._on_crop_lock_changed(win.cb_exp_lock.currentData()))
+    f_ec.addRow(t("Verhältnis-Sperre:"), win.cb_exp_lock)
+
+    r_eang = QHBoxLayout()
+    win.sl_exp_angle = FloatSlider(-45.0, 45.0, 0.0, 1)
+    win.sl_exp_angle.valueChanged.connect(lambda v: win._set_pending_angle(v, from_ui=True))
+    b_eang0 = QPushButton("↺"); b_eang0.setFixedWidth(34); b_eang0.setToolTip(t("Drehwinkel auf 0° zurücksetzen"))
+    b_eang0.clicked.connect(lambda: win._set_pending_angle(0.0, from_ui=False))
+    r_eang.addWidget(win.sl_exp_angle, 1); r_eang.addWidget(b_eang0)
+    f_ec.addRow(t("Drehwinkel (°):"), r_eang)
+    g1l.addLayout(f_ec)
 
     r_ar = QHBoxLayout()
     for txt, rw, rh in (("1:1", 1, 1), ("16:9", 16, 9), ("4:5", 4, 5), ("3:2", 3, 2)):

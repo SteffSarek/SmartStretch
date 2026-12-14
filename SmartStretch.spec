@@ -44,6 +44,7 @@ hiddenimports = [
     "history_manager",
     "i18n",
     "i18n_en",
+    "image_viewer",
     "logger_setup",
     "revela_engine",
     "stat_stretch_engine",
