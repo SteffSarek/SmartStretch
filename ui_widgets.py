@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
 from i18n import SUPPORTED_LANGUAGES, get_about_html, t
 from logger_setup import get_logger
 
-APP_VERSION = "0.6"
+APP_VERSION = "0.7"
 
 STYLESHEET = """
 QMainWindow, QWidget {

@@ -438,6 +438,29 @@ EN_STRINGS: dict[str, str] = {
     "Cosmic Clarity AI4 Sharpen (Nebel-Nachschärfung)": "Cosmic Clarity AI4 Sharpen (Nebula Sharpening)",
     "▶ Cosmic Clarity auf Nebel anwenden": "▶ Apply Cosmic Clarity to Nebula",
     "Letzter Schliff (Schärfen)": "Final Touch (Sharpening)",
+
+    # --- History Browser, Quick-Save & TIFF Load ---
+    "Verlauf (History-Browser)": "History Browser",
+    "Alle gespeicherten Stände (Doppelklick zum Springen):": "All saved states (double-click to jump):",
+    "Gestreckt": "Stretched",
+    "AKTUELL": "CURRENT",
+    "Vorschau…": "Preview…",
+    "Hinweis: Beim Springen bleibt der restliche Verlauf erhalten, bis ein neuer Schritt ausgeführt wird.":
+        "Note: Jumping preserves the remaining history until a new step is executed.",
+    "💾 Diesen Stand speichern…": "💾 Save This State…",
+    "✔ Zu diesem Stand springen": "✔ Jump to This State",
+    "Schließen": "Close",
+    "Lineare Sterne": "Linear Stars",
+    "Schritt": "Step",
+    "Vorschau nicht verfügbar": "Preview unavailable",
+    "FITS- / TIFF-Datei öffnen (Draco SHO, Dualband / RGB)": "Open FITS / TIFF File (Draco SHO, Dualband / RGB)",
+    "Zwei getrennte Stacks öffnen (FITS / TIFF: SO + HO → SHO)": "Open Two Separate Stacks (FITS / TIFF: SO + HO → SHO)",
+    "FITS- / TIFF-Datei öffnen": "Open FITS / TIFF File",
+    "📜 Verlauf": "📜 History",
+    "History-Browser öffnen (zu jedem Stand springen oder speichern)": "Open History Browser (jump to or export any state)",
+    "💾 Speichern": "💾 Save",
+    "Aktuellen Bildstand sofort speichern (FITS / TIFF / PNG / JPEG)": "Save current image state (FITS / TIFF / PNG / JPEG)",
+    "Stand speichern": "Save State",
 }
 
 ABOUT_HTML_EN = """

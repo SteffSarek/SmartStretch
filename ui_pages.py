@@ -32,11 +32,11 @@ def build_all_pages(win, pages: QStackedWidget) -> None:
 def _page_1_load(win) -> QWidget:
     w = QWidget(); lay = QVBoxLayout(w)
     g1 = QGroupBox(t("Eingabedateien")); gl = QVBoxLayout(g1)
-    b1 = QPushButton(t("FITS-Datei öffnen (Draco SHO oder Dualband / OSC)"))
+    b1 = QPushButton(t("FITS- / TIFF-Datei öffnen (Draco SHO, Dualband / RGB)"))
     b1.setObjectName("PrimaryBtn"); b1.clicked.connect(win._load_single_or_draco)
     gl.addWidget(b1)
 
-    b2 = QPushButton(t("Zwei getrennte Stacks öffnen (SO + HO → SHO)"))
+    b2 = QPushButton(t("Zwei getrennte Stacks öffnen (FITS / TIFF: SO + HO → SHO)"))
     b2.clicked.connect(win._load_two_stacks)
     gl.addWidget(b2)
 

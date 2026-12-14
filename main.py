@@ -41,7 +41,7 @@ STRETCH_PRESETS = analyze_core_hdr = apply_nbn = apply_stretch_preset = crop_by_
 extract_sho_lines = field_white_balance = hms_auto_solve = hms_stretch = None
 linear_background_neutralize = linear_star_white_balance = None
 render_star_composer = tame_core_hdr = None
-HistoryManager = cleanup_work_dir = build_all_pages = StretchGalleryWidget = None
+HistoryBrowserDialog = HistoryManager = cleanup_work_dir = build_all_pages = StretchGalleryWidget = None
 
 
 def _to_hwc3(img):
@@ -67,7 +67,7 @@ def load_heavy_modules(splash: NebulaSplash) -> None:
     global extract_sho_lines, field_white_balance, hms_auto_solve, hms_stretch
     global linear_background_neutralize, linear_star_white_balance
     global render_star_composer, tame_core_hdr
-    global HistoryManager, cleanup_work_dir, build_all_pages, StretchGalleryWidget
+    global HistoryBrowserDialog, HistoryManager, cleanup_work_dir, build_all_pages, StretchGalleryWidget
 
     splash.set_progress(18, t("Lade NumPy & OpenCV…"))
     import numpy as _np, cv2 as _cv2
@@ -120,10 +120,11 @@ def load_heavy_modules(splash: NebulaSplash) -> None:
     render_star_composer, tame_core_hdr = ve.render_star_composer, ve.tame_core_hdr
 
     splash.set_progress(88, t("Starte Oberfläche…"))
+    from history_dialog import HistoryBrowserDialog as _HBD
     from history_manager import HistoryManager as _HM, cleanup_work_dir as _CWD
     from ui_pages import build_all_pages as _BAP
     from stretch_gallery import StretchGalleryWidget as _SGW
-    HistoryManager, cleanup_work_dir, build_all_pages, StretchGalleryWidget = _HM, _CWD, _BAP, _SGW
+    HistoryBrowserDialog, HistoryManager, cleanup_work_dir, build_all_pages, StretchGalleryWidget = _HBD, _HM, _CWD, _BAP, _SGW
 
 
 class MainWindow(QMainWindow):
@@ -312,10 +313,17 @@ class MainWindow(QMainWindow):
 
         self.btn_undo = QPushButton(t("◀ Rückgängig")); self.btn_undo.setEnabled(False); self.btn_undo.clicked.connect(self.undo)
         self.btn_redo = QPushButton("▶"); self.btn_redo.setFixedWidth(36); self.btn_redo.setEnabled(False); self.btn_redo.clicked.connect(self.redo)
+        self.btn_history = QPushButton(t("📜 Verlauf")); self.btn_history.setEnabled(False)
+        self.btn_history.setToolTip(t("History-Browser öffnen (zu jedem Stand springen oder speichern)"))
+        self.btn_history.clicked.connect(self._open_history_browser)
+        self.btn_quick_save = QPushButton(t("💾 Speichern")); self.btn_quick_save.setEnabled(False)
+        self.btn_quick_save.setToolTip(t("Aktuellen Bildstand sofort speichern (FITS / TIFF / PNG / JPEG)"))
+        self.btn_quick_save.clicked.connect(self._quick_save_current)
         self.lbl_hist = QLabel(""); self.lbl_hist.setStyleSheet("color: #9ea3be; font-size: 9.5pt; padding-left: 4px;")
 
         tb.addWidget(btn_zm); tb.addWidget(btn_zp); tb.addWidget(btn_fit); tb.addWidget(btn_11)
-        tb.addSpacing(6); tb.addWidget(self.btn_undo); tb.addWidget(self.btn_redo); tb.addWidget(self.lbl_hist)
+        tb.addSpacing(6); tb.addWidget(self.btn_undo); tb.addWidget(self.btn_redo)
+        tb.addWidget(self.btn_history); tb.addWidget(self.btn_quick_save); tb.addWidget(self.lbl_hist)
         tb.addStretch(1)
 
         self.cb_stack_view = QComboBox(); self.cb_stack_view.addItems([t("HO / Hauptbild"), "SO Stack"])
@@ -788,15 +796,98 @@ class MainWindow(QMainWindow):
         busy = self.active_thread is not None and self.active_thread.isRunning()
         self.btn_undo.setEnabled(not busy and self.history.can_undo)
         self.btn_redo.setEnabled(not busy and self.history.can_redo)
+        self.btn_history.setEnabled(not busy and len(self.history.entries) > 0)
+        self.btn_quick_save.setEnabled(not busy and self.ho_img is not None)
         cur = self.history.current
         if cur:
-            short = cur.label if len(cur.label) <= 26 else cur.label[:25] + "…"
+            short = cur.label if len(cur.label) <= 24 else cur.label[:23] + "…"
             self.lbl_hist.setText(t("Stand {idx}/{total}: {label}", idx=self.history.index, total=len(self.history.entries) - 1, label=short))
             self.btn_undo.setToolTip(t("Rückgängig: {label} (Strg+Z)", label=cur.label) if self.history.can_undo else "")
         else:
             self.lbl_hist.setText("")
         nxt = self.history.next_redo
         self.btn_redo.setToolTip(t("Wiederholen: {label} (Strg+Y)", label=nxt.label) if nxt else "")
+
+    def _open_history_browser(self) -> None:
+        if not self.history.entries or (self.active_thread is not None and self.active_thread.isRunning()):
+            return
+        dlg = HistoryBrowserDialog(self.history, on_export_entry=self._export_history_entry, parent=self)
+        if dlg.exec() == HistoryBrowserDialog.Accepted and dlg.selected_index is not None:
+            idx = dlg.selected_index
+            if idx != self.history.index:
+                entry = self.history.entries[idx]
+                self._restore_history(idx)
+                self.log(f"📜 Jumped to state #{idx}: {entry.label}")
+
+    def _save_image_via_dialog(self, img_or_fn, suggested_stem: str, prefer_fits: bool, tag: str) -> None:
+        """Speichert ein beliebiges AstroImage (oder Callable -> AstroImage) als FITS/TIFF/PNG/JPEG."""
+        filters = [
+            "32-Bit FITS (*.fits)",
+            "16-Bit TIFF (*.tif)",
+            "PNG (*.png)",
+            "JPEG 95% (*.jpg)",
+        ]
+        if not prefer_fits:
+            filters = [filters[1], filters[0], filters[2], filters[3]]
+        default_ext = "fits" if prefer_fits else "tif"
+        start_dir = Path(self.last_export_dir) if Path(self.last_export_dir).is_dir() else (self.output_dir or Path.home())
+        default_path = str(start_dir / f"{suggested_stem}.{default_ext}")
+        p, sel_filter = QFileDialog.getSaveFileName(self, t("Stand speichern"), default_path, ";;".join(filters))
+        if not p:
+            return
+        out_p = Path(p)
+        if not out_p.suffix:
+            ext_map = {"32-Bit FITS (*.fits)": ".fits", "16-Bit TIFF (*.tif)": ".tif", "PNG (*.png)": ".png", "JPEG 95% (*.jpg)": ".jpg"}
+            out_p = out_p.with_suffix(ext_map.get(sel_filter, f".{default_ext}"))
+        self.last_export_dir = str(out_p.parent)
+        self.qsettings.setValue("last_export_dir", self.last_export_dir)
+
+        def work(log, prog, cancelled):
+            log(f"Saving {tag} → {out_p.name}…")
+            img_out = img_or_fn() if callable(img_or_fn) else img_or_fn
+            ext = out_p.suffix.lower().lstrip(".")
+            if ext in ("fits", "fit", "fts"):
+                write_fits(img_out, out_p, [f"SmartStretch {tag}"])
+            elif ext in ("tif", "tiff"):
+                write_tiff16(img_out, out_p)
+            else:
+                rgb = render_rgb8(img_out, display="None")
+                h, w, _ = rgb.shape
+                QImage(rgb.tobytes(), w, h, w * 3, QImage.Format_RGB888).save(str(out_p), quality=95)
+            return out_p
+
+        self._run_async(work, lambda saved: self.log(f"✔ Saved: {saved}"))
+
+    def _quick_save_current(self) -> None:
+        if self.ho_img is None:
+            return
+        step_num = self.current_step + 1
+        use_so = (self.cb_stack_view.currentIndex() == 1 and self.so_img is not None)
+        if not use_so and self.current_step in (8, 9) and self.linear_stars is not None:
+            ho, stars, bal, sp = self.ho_img, self.linear_stars, self.stars_balance, copy.deepcopy(self.sc_params)
+            if stars.width == ho.width and stars.height == ho.height:
+                self._save_image_via_dialog(
+                    lambda: render_star_composer(ho, stars, bal, sp)[0],
+                    f"{self.output_name}_step{step_num:02d}_final",
+                    prefer_fits=False,
+                    tag=f"step {step_num}",
+                )
+                return
+        src = self.so_img if use_so else self.ho_img
+        suffix = f"_step{step_num:02d}_SO" if use_so else f"_step{step_num:02d}"
+        self._save_image_via_dialog(src, f"{self.output_name}{suffix}", prefer_fits=(not self.is_stretched), tag=f"step {step_num}")
+
+    def _export_history_entry(self, idx: int) -> None:
+        if not (0 <= idx < len(self.history.entries)):
+            return
+        entry = self.history.entries[idx]
+        stem = f"{self.output_name}_h{idx:02d}_s{entry.step_idx + 1:02d}"
+        self._save_image_via_dialog(
+            lambda p=entry.ho_path: read_fits(p),
+            stem,
+            prefer_fits=(not entry.is_stretched),
+            tag=f"state #{idx} ({entry.label})",
+        )
 
     def _set_workspace_images(self, ho, so, label: str, step_idx: int, force_fit: bool = False) -> None:
         self._space_before = False
@@ -918,6 +1009,7 @@ class MainWindow(QMainWindow):
         self.progress.setRange(0, 0); self.progress.setVisible(True)
         self.btn_stop.setVisible(True); self.pages.setEnabled(False)
         self.btn_undo.setEnabled(False); self.btn_redo.setEnabled(False)
+        self.btn_history.setEnabled(False); self.btn_quick_save.setEnabled(False)
         t_job = TaskThread(fn)
         t_job.log_msg.connect(self.log)
         t_job.progress.connect(lambda p: (self.progress.setRange(0, 100), self.progress.setValue(int(p * 100))))
@@ -1010,11 +1102,19 @@ class MainWindow(QMainWindow):
         self.qsettings.setValue("last_open_dir", self.last_open_dir)
 
     def _load_single_or_draco(self) -> None:
-        p, _ = QFileDialog.getOpenFileName(self, t("FITS-Datei öffnen"), self.last_open_dir, "FITS (*.fits *.fit *.fts);;All (*.*)")
+        filt = "FITS / TIFF (*.fits *.fit *.fts *.tif *.tiff);;FITS (*.fits *.fit *.fts);;TIFF (*.tif *.tiff);;All (*.*)"
+        p, _ = QFileDialog.getOpenFileName(self, t("FITS- / TIFF-Datei öffnen"), self.last_open_dir, filt)
         if not p:
             return
         path = Path(p)
         try:
+            if path.suffix.lower() in (".tif", ".tiff"):
+                self._reset_project(path.parent, path.stem)
+                ho = read_any_image(path)
+                self.lbl_loaded_info.setText(f"✔ TIFF: {path.name}\n{ho.width}×{ho.height} px, {ho.channels} ch")
+                self._set_workspace_images(ho, None, path.name, 0, force_fit=True)
+                return
+
             hdus = scan_fits_hdus(path)
             if not hdus:
                 raise ValueError("No image data found in this FITS file.")
@@ -1034,14 +1134,15 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, t("Fehler beim Laden"), str(e))
 
     def _load_two_stacks(self) -> None:
-        p_so, _ = QFileDialog.getOpenFileName(self, t("1/2: SO-Stack wählen"), self.last_open_dir, "FITS (*.fits *.fit *.fts)")
+        filt = "FITS / TIFF (*.fits *.fit *.fts *.tif *.tiff);;FITS (*.fits *.fit *.fts);;TIFF (*.tif *.tiff)"
+        p_so, _ = QFileDialog.getOpenFileName(self, t("1/2: SO-Stack wählen"), self.last_open_dir, filt)
         if not p_so:
             return
-        p_ho, _ = QFileDialog.getOpenFileName(self, t("2/2: HO-Stack wählen"), str(Path(p_so).parent), "FITS (*.fits *.fit *.fts)")
+        p_ho, _ = QFileDialog.getOpenFileName(self, t("2/2: HO-Stack wählen"), str(Path(p_so).parent), filt)
         if not p_ho:
             return
         try:
-            so, ho = read_fits(Path(p_so)), read_fits(Path(p_ho))
+            so, ho = read_any_image(Path(p_so)), read_any_image(Path(p_ho))
             if so.width != ho.width or so.height != ho.height:
                 raise ValueError(f"Size mismatch: SO {so.width}×{so.height} vs HO {ho.width}×{ho.height}")
             self._reset_project(Path(p_ho).parent, Path(p_ho).stem + "_SHO")

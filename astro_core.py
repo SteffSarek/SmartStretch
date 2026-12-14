@@ -202,23 +202,32 @@ def write_fits(img: AstroImage, path: Path, history: Optional[List[str]] = None)
 
 
 def read_any_image(path: Path) -> AstroImage:
-    """Liest FITS oder 16/8-bit TIFF (z. B. sternlose Bilder aus anderen Tools)."""
+    """Liest FITS oder 8/16/32-Bit TIFF (Mono, RGB, RGBA, interleaved oder planar)."""
     ext = path.suffix.lower()
     if ext in (".fits", ".fit", ".fts"):
         return read_fits(path)
-    arr = tifffile.imread(path)
-    if arr.ndim == 2:
-        arr = arr[:, :, np.newaxis]
-    if arr.shape[2] > 3:
-        arr = arr[:, :, :3]
-    if np.issubdtype(arr.dtype, np.integer):
-        arr = arr.astype(np.float32) / float(np.iinfo(arr.dtype).max)
+    raw = tifffile.imread(path)
+    if raw.ndim == 2:
+        chw = raw[np.newaxis, :, :]
+    elif raw.ndim == 3:
+        if raw.shape[0] in (1, 3, 4) and raw.shape[2] > 4:
+            # Planar (C, H, W)
+            chw = raw[:3] if raw.shape[0] >= 3 else raw[:1]
+        else:
+            # Interleaved (H, W, C)
+            hwc = raw[:, :, :3] if raw.shape[2] >= 3 else raw[:, :, :1]
+            chw = np.transpose(hwc, (2, 0, 1))
     else:
-        arr = arr.astype(np.float32)
+        raise ValueError(f"Nicht unterstützte TIFF-Dimensionen {raw.shape} in {path.name}")
+
+    if np.issubdtype(chw.dtype, np.integer):
+        arr = chw.astype(np.float32) / float(np.iinfo(chw.dtype).max)
+    else:
+        arr = np.nan_to_num(chw.astype(np.float32), nan=0.0, posinf=1.0, neginf=0.0)
         mx = float(np.max(arr)) if arr.size else 1.0
         if mx > 1.0:
             arr = arr / mx
-    arr = np.clip(np.transpose(arr, (2, 0, 1)), 0.0, 1.0)
+    arr = np.clip(arr, 0.0, 1.0)
     return AstroImage(data=np.ascontiguousarray(arr, dtype=np.float32), header=fits.Header())
 
 

@@ -40,6 +40,7 @@ hiddenimports = [
     "curves_widget",
     "external_tools",
     "gradient_engine",
+    "history_dialog",
     "history_manager",
     "i18n",
     "i18n_en",
