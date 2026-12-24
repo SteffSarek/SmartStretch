@@ -2,7 +2,7 @@
 ; SPDX-License-Identifier: GPL-3.0-or-later
 
 #define MyAppName "SmartStretch"
-#define MyAppVersion "0.7"
+#define MyAppVersion "0.8"
 #define MyAppPublisher "SmartStretch Contributors"
 #define MyAppExeName "SmartStretch.exe"
 

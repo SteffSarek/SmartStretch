@@ -372,7 +372,16 @@ def apply_crop(img: AstroImage, r: CropRect) -> AstroImage:
     y1 = max(r.top + 1, img.height - r.bottom)
     x1 = max(r.left + 1, img.width - r.right)
     cropped = np.ascontiguousarray(img.data[:, r.top:y1, r.left:x1])
-    return AstroImage(data=cropped, header=img.header)
+    hdr = img.header.copy() if img.header is not None else fits.Header()
+    try:
+        if "CRPIX1" in hdr:
+            hdr["CRPIX1"] = float(hdr["CRPIX1"]) - float(r.left)
+        if "CRPIX2" in hdr:
+            is_top = "TOP" in str(hdr.get("ROWORDER", "")).upper()
+            hdr["CRPIX2"] = float(hdr["CRPIX2"]) - float(r.top if is_top else r.bottom)
+    except Exception:
+        pass
+    return AstroImage(data=cropped, header=hdr)
 
 
 # ---------------------------------------------------------------------------

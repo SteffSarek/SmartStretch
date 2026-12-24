@@ -29,13 +29,16 @@ AstroImage = CropRect = None
 apply_crop = read_any_image = read_fits = resize_proxy = None
 render_rgb8 = scan_fits_hdus = union_crop = write_fits = write_tiff16 = None
 build_bxt_args = build_nxt_args = default_windows_paths = inspect_rc_params = None
-default_starnet_path = run_graxpert = run_graxpert_denoise = run_rc_astro = run_starnet = None
+default_astap_path = default_starnet_path = run_astap_solve = None
+run_graxpert = run_graxpert_denoise = run_rc_astro = run_starnet = None
 CCDenoiseParams = CCSharpenParams = cc_denoise = cc_sharpen = clear_cc_cache = None
 default_cc_models_dir = download_cc_models = inspect_cc_status = mtf_pre_stretch = mtf_unstretch = None
 AGRParams = run_auto_gradient = None
+SRGCParams = inspect_wcs = run_srgc = None
 AutoCropParams = hybrid_auto_crop = None
 RevelaParams = revela_process = None
-StatStretchParams = STAT_STRETCH_PRESETS = apply_stat_preset = stat_stretch = None
+AltStretchParams = ALT_STRETCH_PRESETS = alt_stretch = apply_alt_preset = estimate_ghs_sp = None
+StatStretchParams = stat_stretch = None
 CurvesCore = HMSParams = NBNParams = StarComposerParams = TameCoreParams = None
 STRETCH_PRESETS = analyze_core_hdr = apply_nbn = apply_stretch_preset = crop_by_aspect = None
 extract_sho_lines = field_white_balance = hms_auto_solve = hms_stretch = None
@@ -56,12 +59,14 @@ def load_heavy_modules(splash: NebulaSplash) -> None:
     global apply_crop, read_any_image, read_fits, resize_proxy
     global render_rgb8, scan_fits_hdus, union_crop, write_fits, write_tiff16
     global build_bxt_args, build_nxt_args, default_windows_paths, inspect_rc_params
-    global default_starnet_path, run_graxpert, run_graxpert_denoise, run_rc_astro, run_starnet
+    global default_astap_path, default_starnet_path, run_astap_solve
+    global run_graxpert, run_graxpert_denoise, run_rc_astro, run_starnet
     global CCDenoiseParams, CCSharpenParams, cc_denoise, cc_sharpen, clear_cc_cache
     global default_cc_models_dir, download_cc_models, inspect_cc_status, mtf_pre_stretch, mtf_unstretch
-    global AGRParams, run_auto_gradient, AutoCropParams, hybrid_auto_crop
+    global AGRParams, run_auto_gradient, SRGCParams, inspect_wcs, run_srgc, AutoCropParams, hybrid_auto_crop
     global RevelaParams, revela_process
-    global StatStretchParams, STAT_STRETCH_PRESETS, apply_stat_preset, stat_stretch
+    global AltStretchParams, ALT_STRETCH_PRESETS, alt_stretch, apply_alt_preset, estimate_ghs_sp
+    global StatStretchParams, stat_stretch
     global CurvesCore, HMSParams, NBNParams, StarComposerParams, TameCoreParams
     global STRETCH_PRESETS, analyze_core_hdr, apply_nbn, apply_stretch_preset, crop_by_aspect
     global extract_sho_lines, field_white_balance, hms_auto_solve, hms_stretch
@@ -84,7 +89,8 @@ def load_heavy_modules(splash: NebulaSplash) -> None:
     import external_tools as et
     build_bxt_args, build_nxt_args = et.build_bxt_args, et.build_nxt_args
     default_windows_paths, inspect_rc_params = et.default_windows_paths, et.inspect_rc_params
-    default_starnet_path = et.default_starnet_path
+    default_astap_path, default_starnet_path = et.default_astap_path, et.default_starnet_path
+    run_astap_solve = et.run_astap_solve
     run_graxpert, run_graxpert_denoise = et.run_graxpert, et.run_graxpert_denoise
     run_rc_astro, run_starnet = et.run_rc_astro, et.run_starnet
 
@@ -98,15 +104,21 @@ def load_heavy_modules(splash: NebulaSplash) -> None:
     import gradient_engine as ge
     AGRParams, run_auto_gradient = ge.AGRParams, ge.run_auto_gradient
 
+    import srgc_engine as se
+    SRGCParams, inspect_wcs, run_srgc = se.SRGCParams, se.inspect_wcs, se.run_srgc
+
     import autocrop_engine as ace
     AutoCropParams, hybrid_auto_crop = ace.AutoCropParams, ace.hybrid_auto_crop
 
     import revela_engine as re_eng
     RevelaParams, revela_process = re_eng.RevelaParams, re_eng.revela_process
 
+    import arcsinh_stretch_engine as ase
+    AltStretchParams, ALT_STRETCH_PRESETS = ase.AltStretchParams, ase.ALT_STRETCH_PRESETS
+    alt_stretch, apply_alt_preset, estimate_ghs_sp = ase.alt_stretch, ase.apply_alt_preset, ase.estimate_ghs_sp
+
     import stat_stretch_engine as sse
-    StatStretchParams, STAT_STRETCH_PRESETS = sse.StatStretchParams, sse.STAT_STRETCH_PRESETS
-    apply_stat_preset, stat_stretch = sse.apply_stat_preset, sse.stat_stretch
+    StatStretchParams, stat_stretch = sse.StatStretchParams, sse.stat_stretch
 
     import veralux_engines as ve
     CurvesCore, HMSParams, NBNParams = ve.CurvesCore, ve.HMSParams, ve.NBNParams
@@ -143,10 +155,12 @@ class MainWindow(QMainWindow):
 
         def_g, def_r = default_windows_paths()
         def_sn = default_starnet_path()
+        def_as = default_astap_path()
         def_cc = str(default_cc_models_dir())
         self.graxpert_path = self.qsettings.value("graxpert_path", def_g) or def_g
         self.rc_astro_path = self.qsettings.value("rc_astro_path", def_r) or def_r
         self.starnet_path = self.qsettings.value("starnet_path", def_sn) or def_sn
+        self.astap_path = self.qsettings.value("astap_path", def_as) or def_as
         self.cc_models_dir = self.qsettings.value("cc_models_dir", def_cc) or def_cc
         self.cc_use_gpu = self.qsettings.value("cc_use_gpu", True, type=bool)
         self.auto_cleanup_work = self.qsettings.value("auto_cleanup_work", True, type=bool)
@@ -180,8 +194,10 @@ class MainWindow(QMainWindow):
 
         self.ac_params = AutoCropParams()
         self.agr_params = AGRParams()
+        self.srgc_params = SRGCParams()
         self.hdr_params = TameCoreParams()
         self.hms_params = HMSParams()
+        self.alt_params = AltStretchParams()
         self.sas_params = StatStretchParams()
         self.nbn_params = NBNParams()
         self.rev_params = RevelaParams()
@@ -367,8 +383,10 @@ class MainWindow(QMainWindow):
         data = {
             "ac": asdict(self.ac_params),
             "agr": asdict(self.agr_params),
+            "srgc": asdict(self.srgc_params),
             "hdr": asdict(self.hdr_params),
             "hms": asdict(self.hms_params),
+            "alt": asdict(self.alt_params),
             "sas": asdict(self.sas_params),
             "nbn": asdict(self.nbn_params),
             "rev": {"shadow_authority": self.rev_params.shadow_authority, "isolate_stars": self.rev_params.isolate_stars},
@@ -399,6 +417,11 @@ class MainWindow(QMainWindow):
                 if hasattr(self.agr_params, k):
                     setattr(self.agr_params, k, v)
             self._sync_agr_ui()
+        if "srgc" in d:
+            for k, v in d["srgc"].items():
+                if hasattr(self.srgc_params, k):
+                    setattr(self.srgc_params, k, v)
+            self._sync_srgc_ui()
         if "hdr" in d:
             for k, v in d["hdr"].items():
                 if hasattr(self.hdr_params, k):
@@ -409,6 +432,11 @@ class MainWindow(QMainWindow):
                 if hasattr(self.hms_params, k):
                     setattr(self.hms_params, k, v)
             self._sync_hms_ui()
+        if "alt" in d:
+            for k, v in d["alt"].items():
+                if hasattr(self.alt_params, k):
+                    setattr(self.alt_params, k, v)
+            self._sync_alt_ui()
         if "sas" in d:
             for k, v in d["sas"].items():
                 if hasattr(self.sas_params, k):
@@ -466,6 +494,33 @@ class MainWindow(QMainWindow):
     def _reset_agr(self) -> None:
         self.agr_params = AGRParams(); self._sync_agr_ui()
 
+    def _sync_srgc_ui(self) -> None:
+        p = self.srgc_params
+        self.cb_srgc_survey.blockSignals(True); self.cb_srgc_survey.setCurrentText(p.survey); self.cb_srgc_survey.blockSignals(False)
+        self.sl_srgc_str.setValue(p.strength)
+        self.sp_srgc_deg.blockSignals(True); self.sp_srgc_deg.setValue(p.degree); self.sp_srgc_deg.blockSignals(False)
+        self.chk_srgc_rbf.blockSignals(True); self.chk_srgc_rbf.setChecked(p.use_rbf); self.chk_srgc_rbf.blockSignals(False)
+        self.sl_srgc_excl.setValue(p.exclude_pct)
+        self.sl_srgc_prot.setValue(p.protect_k)
+
+    def _reset_srgc(self) -> None:
+        self.srgc_params = SRGCParams(); self._sync_srgc_ui()
+
+    def _refresh_srgc_wcs(self) -> None:
+        if not hasattr(self, "lbl_srgc_wcs"):
+            return
+        if self.ho_img is None:
+            self.lbl_srgc_wcs.setText(t("Noch kein Bild geladen."))
+            self.lbl_srgc_wcs.setStyleSheet("font-size: 9pt; color: #a6aac2;")
+            return
+        ok, info = inspect_wcs(self.ho_img)
+        if ok:
+            self.lbl_srgc_wcs.setText(f"● WCS OK: {info}")
+            self.lbl_srgc_wcs.setStyleSheet("font-size: 9pt; color: #5ee38d;")
+        else:
+            self.lbl_srgc_wcs.setText(t("⚠ Kein WCS im FITS-Header – SRGC benötigt ein plate-solvetes FITS."))
+            self.lbl_srgc_wcs.setStyleSheet("font-size: 9pt; color: #ffd978;")
+
     def _reset_bxt(self) -> None:
         self.sl_bxt_st.setValue(0.50); self.sl_bxt_ha.setValue(0.0); self.sl_bxt_ns.setValue(0.50)
         self.chk_bxt_auto.setChecked(True); self.sl_bxt_psf.setValue(2.5); self.ed_bxt_extra.clear()
@@ -509,6 +564,21 @@ class MainWindow(QMainWindow):
     def _reset_hms(self) -> None:
         self.hms_params = HMSParams(); self._sync_hms_ui(); self._live_timer.start()
 
+    def _sync_alt_ui(self) -> None:
+        p = self.alt_params
+        is_arc = (p.engine == "arcsinh")
+        self.cb_alt_mode.blockSignals(True); self.cb_alt_mode.setCurrentIndex(1 if is_arc else 0); self.cb_alt_mode.blockSignals(False)
+        self.alt_arc_box.setVisible(is_arc); self.alt_ghs_box.setVisible(not is_arc)
+        self.chk_alt_linked.blockSignals(True); self.chk_alt_linked.setChecked(p.linked); self.chk_alt_linked.blockSignals(False)
+        self.sl_alt_fac.setValue(p.arcsinh_factor)
+        self.sl_alt_d.setValue(p.ghs_d); self.sl_alt_b.setValue(p.ghs_b)
+        self.sl_alt_sp.setValue(p.ghs_sp); self.sl_alt_lp.setValue(p.ghs_lp); self.sl_alt_hp.setValue(p.ghs_hp)
+
+    def _reset_alt(self) -> None:
+        self.alt_params = AltStretchParams(); self._sync_alt_ui()
+        if self.current_step == 6 and self.stretch_tabs.currentIndex() == 1 and self.chk_alt_live.isChecked():
+            self._live_timer.start()
+
     def _sync_sas_ui(self) -> None:
         p = self.sas_params
         self.sl_sas_med.setValue(p.target_median)
@@ -532,7 +602,7 @@ class MainWindow(QMainWindow):
 
     def _reset_sas(self) -> None:
         self.sas_params = StatStretchParams(); self._sync_sas_ui()
-        if self.current_step == 6 and self.stretch_tabs.currentIndex() == 1 and self.chk_sas_live.isChecked():
+        if self.current_step == 6 and self.stretch_tabs.currentIndex() == 2 and self.chk_sas_live.isChecked():
             self._live_timer.start()
 
     def _sync_nbn_ui(self) -> None:
@@ -614,18 +684,20 @@ class MainWindow(QMainWindow):
     def _open_settings(self) -> None:
         dlg = SettingsDialog(
             self.graxpert_path, self.rc_astro_path, self.auto_cleanup_work, self.language,
-            self.starnet_path, self.cc_models_dir, self.cc_use_gpu, self,
+            self.starnet_path, self.cc_models_dir, self.cc_use_gpu, self.astap_path, self,
         )
         if dlg.exec() == SettingsDialog.Accepted:
             self.rc_astro_path = dlg.ed_rc.text().strip()
             self.graxpert_path = dlg.ed_grax.text().strip()
             self.starnet_path = dlg.ed_starnet.text().strip()
+            self.astap_path = dlg.ed_astap.text().strip()
             self.cc_models_dir = dlg.ed_cc_dir.text().strip() or str(default_cc_models_dir())
             self.cc_use_gpu = dlg.chk_cc_gpu.isChecked()
             self.auto_cleanup_work = dlg.chk_cleanup.isChecked()
             self.qsettings.setValue("rc_astro_path", self.rc_astro_path)
             self.qsettings.setValue("graxpert_path", self.graxpert_path)
             self.qsettings.setValue("starnet_path", self.starnet_path)
+            self.qsettings.setValue("astap_path", self.astap_path)
             self.qsettings.setValue("cc_models_dir", self.cc_models_dir)
             self.qsettings.setValue("cc_use_gpu", self.cc_use_gpu)
             self.qsettings.setValue("auto_cleanup_work", self.auto_cleanup_work)
@@ -772,6 +844,7 @@ class MainWindow(QMainWindow):
             self.btn_show_bg.setChecked(False)
         if idx == 6:
             self.chk_hms_live.blockSignals(True); self.chk_hms_live.setChecked(not self.is_stretched); self.chk_hms_live.blockSignals(False)
+            self.chk_alt_live.blockSignals(True); self.chk_alt_live.setChecked(not self.is_stretched); self.chk_alt_live.blockSignals(False)
             self.chk_sas_live.blockSignals(True); self.chk_sas_live.setChecked(not self.is_stretched); self.chk_sas_live.blockSignals(False)
             if self.is_stretched:
                 self.chk_hdr_live.blockSignals(True); self.chk_hdr_live.setChecked(False); self.chk_hdr_live.blockSignals(False)
@@ -918,6 +991,7 @@ class MainWindow(QMainWindow):
             self.log(f"✔ {label} (#{self.history.index})")
         if prev_disp is not None:
             self._prev_display_cache = prev_disp
+        self._refresh_srgc_wcs()
         if self.current_step == 6:
             self._update_hdr_info()
         self._save_tool_settings()
@@ -974,6 +1048,7 @@ class MainWindow(QMainWindow):
 
         if self.current_step == 6:
             self.chk_hms_live.blockSignals(True); self.chk_hms_live.setChecked(not self.is_stretched); self.chk_hms_live.blockSignals(False)
+            self.chk_alt_live.blockSignals(True); self.chk_alt_live.setChecked(not self.is_stretched); self.chk_alt_live.blockSignals(False)
             self.chk_sas_live.blockSignals(True); self.chk_sas_live.setChecked(not self.is_stretched); self.chk_sas_live.blockSignals(False)
             self._update_hdr_info()
 
@@ -983,6 +1058,7 @@ class MainWindow(QMainWindow):
         self.completed_steps = {e.step_idx for e in self.history.entries[: idx + 1]}
         if not self.is_stretched:
             self.completed_steps.discard(6)
+        self._refresh_srgc_wcs()
         self._update_history_ui()
         self._update_pills()
         if self.current_step == 7:
@@ -1086,6 +1162,7 @@ class MainWindow(QMainWindow):
             chk.blockSignals(True); chk.setChecked(False); chk.blockSignals(False)
         self.lbl_loaded_info.setText(t("Noch keine Datei geladen."))
         self.lbl_stars_status.setText(t("Noch keine linearen Sterne extrahiert."))
+        self._refresh_srgc_wcs()
         self._update_history_ui()
 
     def _new_project(self) -> None:
@@ -1294,6 +1371,71 @@ class MainWindow(QMainWindow):
             self.bg_model_display = resize_proxy(bg, DISPLAY_SIDE)
             self.btn_show_bg.setEnabled(True)
             self._set_workspace_images(ho_c, so_c, f"AutoGradientRemoval (Scale {p.scale:.1f})", 2)
+
+        self._run_async(work, done)
+
+    def _run_srgc(self) -> None:
+        if self.ho_img is None:
+            return
+        p, ho, so = copy.deepcopy(self.srgc_params), self.ho_img, self.so_img
+
+        def work(log, prog, cancelled):
+            ho_c, ho_bg, summary = run_srgc(
+                ho, p, log=log, progress=lambda x: prog(x * (0.5 if so else 1.0)), is_cancelled=cancelled
+            )
+            so_c = None
+            if so is not None:
+                so_c, _, _ = run_srgc(
+                    so, p, log=log, progress=lambda x: prog(0.5 + 0.5 * x), is_cancelled=cancelled
+                )
+            return ho_c, so_c, ho_bg, summary
+
+        def done(res):
+            ho_c, so_c, bg, summary = res
+            self.bg_model_display = resize_proxy(bg, DISPLAY_SIDE)
+            self.btn_show_bg.setEnabled(True)
+            self.lbl_srgc_info.setText(summary)
+            short_s = p.survey.split("—")[0].strip()
+            self._set_workspace_images(ho_c, so_c, f"SRGC ({short_s}, {p.strength:.0f}%)", 2)
+
+        self._run_async(work, done)
+
+    def _run_astap_platesolve(self) -> None:
+        if self.ho_img is None or self.work_dir is None:
+            return
+        exe, wd, ho, so = self.astap_path, self.work_dir, self.ho_img, self.so_img
+        user_fov = float(self.sp_astap_fov.value())
+
+        # FOV automatisch aus Header schätzen (FOCALLEN + XPIXSZ), falls Nutzer 0 (=Auto) gelassen hat
+        fov = user_fov
+        if fov <= 0.0 and ho.header is not None:
+            try:
+                fl = float(ho.header.get("FOCALLEN", 0) or 0)
+                px = float(ho.header.get("XPIXSZ", ho.header.get("PIXSIZE1", 0)) or 0)
+                if fl > 10.0 and px > 0.1:
+                    import math
+                    fov = math.degrees(2.0 * math.atan((ho.height * px / 1000.0) / (2.0 * fl)))
+            except Exception:
+                fov = 0.0
+
+        has_hint = ho.header is not None and any(k in ho.header for k in ("RA", "OBJCTRA", "CRVAL1"))
+        radius = 30.0 if has_hint else 180.0
+
+        def work(log, prog, cancelled):
+            wd.mkdir(parents=True, exist_ok=True)
+            tmp_p = wd / "tmp_astap_solve.fits"
+            write_fits(ho, tmp_p)
+            new_hdr = run_astap_solve(exe, tmp_p, fov_deg=fov, search_radius=radius, log=log, is_cancelled=cancelled)
+            ho_out = AstroImage(data=ho.data, header=new_hdr)
+            so_out = AstroImage(data=so.data, header=new_hdr.copy()) if so is not None else None
+            return ho_out, so_out
+
+        def done(res):
+            ho_out, so_out = res
+            self._set_workspace_images(ho_out, so_out, "Plate-Solve (ASTAP)", 2)
+            ok, info = inspect_wcs(ho_out)
+            if ok:
+                self.log(f"✔ ASTAP WCS gespeichert: {info}")
 
         self._run_async(work, done)
 
@@ -1788,6 +1930,7 @@ class MainWindow(QMainWindow):
         self.is_stretched = True
         self.chk_hdr_live.blockSignals(True); self.chk_hdr_live.setChecked(False); self.chk_hdr_live.blockSignals(False)
         self.chk_hms_live.blockSignals(True); self.chk_hms_live.setChecked(False); self.chk_hms_live.blockSignals(False)
+        self.chk_alt_live.blockSignals(True); self.chk_alt_live.setChecked(False); self.chk_alt_live.blockSignals(False)
         self.chk_sas_live.blockSignals(True); self.chk_sas_live.setChecked(False); self.chk_sas_live.blockSignals(False)
         self.cb_display.blockSignals(True); self.cb_display.setCurrentText("Linear / Original"); self.cb_display.blockSignals(False)
         self.lines_full = extract_sho_lines(ho_s, so_s); self._lines_ver += 1; self._build_small_lines()
@@ -1805,10 +1948,11 @@ class MainWindow(QMainWindow):
         self._close_stretch_gallery()
         if self.ho_img is None:
             return
-        is_stat = preset_id.startswith("stat_")
-        all_presets = STAT_STRETCH_PRESETS if is_stat else STRETCH_PRESETS
+        is_alt = preset_id.startswith("alt_")
+        all_presets = ALT_STRETCH_PRESETS if is_alt else STRETCH_PRESETS
         title = t(next((lbl for pid, lbl, _, _ in all_presets if pid == preset_id), preset_id))
         ho, so, prof = self.ho_img, self.so_img, self.hms_params.profile
+        eff_linked = False if preset_id == "alt_deep_unlinked" else (True if preset_id == "alt_deep_linked" else linked)
 
         def work(log, prog, cancelled):
             ho_in, so_in = ho, so
@@ -1816,13 +1960,13 @@ class MainWindow(QMainWindow):
                 log(f"Applying Core HDR ({hdr_p.strength:.0f}%) before stretch…")
                 ho_in = tame_core_hdr(ho_in, hdr_p)
                 so_in = tame_core_hdr(so_in, hdr_p) if so_in is not None else None
-            log(f"Applying stretch '{title}' ({'linked' if linked else 'unlinked'}) at full resolution…")
-            if is_stat:
-                ho_s = apply_stat_preset(ho_in, preset_id, linked=linked)
-                so_s = apply_stat_preset(so_in, preset_id, linked=linked) if so_in is not None else None
+            log(f"Applying stretch '{title}' ({'linked' if eff_linked else 'unlinked'}) at full resolution…")
+            if is_alt:
+                ho_s = apply_alt_preset(ho_in, preset_id, linked=eff_linked)
+                so_s = apply_alt_preset(so_in, preset_id, linked=eff_linked) if so_in is not None else None
             else:
-                ho_s = apply_stretch_preset(ho_in, preset_id, linked=linked, profile=prof)
-                so_s = apply_stretch_preset(so_in, preset_id, linked=linked, profile=prof) if so_in is not None else None
+                ho_s = apply_stretch_preset(ho_in, preset_id, linked=eff_linked, profile=prof)
+                so_s = apply_stretch_preset(so_in, preset_id, linked=eff_linked, profile=prof) if so_in is not None else None
             return ho_s, so_s
 
         lbl = f"HDR + Stretch: {title}" if use_hdr else f"Stretch: {title}"
@@ -1833,10 +1977,29 @@ class MainWindow(QMainWindow):
         if self.current_step == 6 and self.stretch_tabs.currentIndex() == 0 and self.chk_hms_live.isChecked():
             self._live_timer.start()
 
-    def _set_sas(self, name: str, val) -> None:
-        setattr(self.sas_params, name, val)
-        if self.current_step == 6 and self.stretch_tabs.currentIndex() == 1 and self.chk_sas_live.isChecked():
+    def _set_alt(self, name: str, val) -> None:
+        setattr(self.alt_params, name, val)
+        if self.current_step == 6 and self.stretch_tabs.currentIndex() == 1 and self.chk_alt_live.isChecked():
             self._live_timer.start()
+
+    def _on_alt_mode(self, idx: int) -> None:
+        is_arc = (idx == 1)
+        self.alt_params.engine = "arcsinh" if is_arc else "ghs"
+        self.alt_arc_box.setVisible(is_arc); self.alt_ghs_box.setVisible(not is_arc)
+        if self.chk_alt_live.isChecked():
+            self._live_timer.start()
+
+    def _alt_auto_sp(self) -> None:
+        if self.ho_small is None:
+            return
+        src = tame_core_hdr(self.ho_small, self.hdr_params) if (self.chk_hdr_live.isChecked() and self.hdr_params.strength > 0.5) else self.ho_small
+        sp = estimate_ghs_sp(src)
+        self.alt_params.ghs_sp = sp
+        self.sl_alt_sp.setValue(sp, emit=False)
+        if not self.chk_alt_live.isChecked() and not self.is_stretched:
+            self.chk_alt_live.setChecked(True)
+        self.log(f"GHS Auto Symmetry Point: SP = {sp:.3f}")
+        self._live_timer.start()
 
     def _on_hms_mode(self, idx: int) -> None:
         is_rtu = idx == 0
@@ -1913,6 +2076,36 @@ class MainWindow(QMainWindow):
 
         lbl = f"HDR + VeraLux HMS (Log D {p.log_d:.2f})" if use_hdr else f"VeraLux HMS (Log D {p.log_d:.2f})"
         self._run_async(work, lambda res: self._finish_stretch(res[0], res[1], lbl))
+
+    def _apply_alt_full(self) -> None:
+        if self.ho_img is None:
+            return
+        ok, use_hdr = self._ask_hdr_before_stretch()
+        if not ok:
+            return
+        hdr_p = copy.deepcopy(self.hdr_params)
+        self._close_stretch_gallery()
+        p, ho, so = copy.deepcopy(self.alt_params), self.ho_img, self.so_img
+
+        def work(log, prog, cancelled):
+            ho_in, so_in = ho, so
+            if use_hdr:
+                log(f"Applying Core HDR ({hdr_p.strength:.0f}%) before {p.engine.upper()} stretch…")
+                ho_in = tame_core_hdr(ho_in, hdr_p)
+                so_in = tame_core_hdr(so_in, hdr_p) if so_in is not None else None
+            log(f"Applying {p.engine.upper()} stretch at full resolution…")
+            ho_s = alt_stretch(ho_in, p)
+            so_s = alt_stretch(so_in, p) if so_in is not None else None
+            return ho_s, so_s
+
+        desc = f"Arcsinh ({p.arcsinh_factor:.0f})" if p.engine == "arcsinh" else f"GHS (D={p.ghs_d:.2f}, b={p.ghs_b:.2f})"
+        lbl = f"HDR + {desc}" if use_hdr else desc
+        self._run_async(work, lambda res: self._finish_stretch(res[0], res[1], lbl))
+
+    def _set_sas(self, name: str, val) -> None:
+        setattr(self.sas_params, name, val)
+        if self.current_step == 6 and self.stretch_tabs.currentIndex() == 2 and self.chk_sas_live.isChecked():
+            self._live_timer.start()
 
     def _apply_sas_full(self) -> None:
         if self.ho_img is None:
@@ -2247,8 +2440,10 @@ class MainWindow(QMainWindow):
         disp = self.cb_display.currentText()
         disp_arg = "None" if disp.startswith("Linear") else disp
 
-        sas_tab = (self.stretch_tabs.currentIndex() == 1) if self.current_step == 6 else False
-        stretch_live = (self.chk_sas_live.isChecked() if sas_tab else self.chk_hms_live.isChecked()) if self.current_step == 6 else False
+        s_tab = self.stretch_tabs.currentIndex() if self.current_step == 6 else 0
+        stretch_live = (
+            self.chk_alt_live.isChecked() if s_tab == 1 else (self.chk_sas_live.isChecked() if s_tab == 2 else self.chk_hms_live.isChecked())
+        ) if self.current_step == 6 else False
 
         # Leertaste = Vorher
         if self._space_before:
@@ -2283,7 +2478,12 @@ class MainWindow(QMainWindow):
         if self.current_step == 6 and (self.chk_hdr_live.isChecked() or stretch_live):
             src = tame_core_hdr(live_img, self.hdr_params) if (self.chk_hdr_live.isChecked() and self.hdr_params.strength > 0.5) else live_img
             if stretch_live:
-                stretched = stat_stretch(src, self.sas_params) if sas_tab else hms_stretch(src, self.hms_params)
+                if s_tab == 1:
+                    stretched = alt_stretch(src, self.alt_params)
+                elif s_tab == 2:
+                    stretched = stat_stretch(src, self.sas_params)
+                else:
+                    stretched = hms_stretch(src, self.hms_params)
                 self.viewer.set_rgb8(render_rgb8(stretched, display="None"), full_sz, keep_view=keep)
             else:
                 self.viewer.set_rgb8(render_rgb8(src, display=disp_arg), full_sz, keep_view=keep)

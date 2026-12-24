@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
 from i18n import SUPPORTED_LANGUAGES, get_about_html, t
 from logger_setup import get_logger
 
-APP_VERSION = "0.7"
+APP_VERSION = "0.8"
 
 STYLESHEET = """
 QMainWindow, QWidget {
@@ -227,10 +227,11 @@ class FloatSlider(QWidget):
 
 class SettingsDialog(QDialog):
     def __init__(self, grax: str, rc: str, auto_cleanup: bool = True, language: str = "de",
-                 starnet: str = "", cc_models_dir: str = "", cc_use_gpu: bool = True, parent=None):
+                 starnet: str = "", cc_models_dir: str = "", cc_use_gpu: bool = True,
+                 astap: str = "", parent=None):
         super().__init__(parent)
         self.setWindowTitle(t("SmartStretch – Einstellungen"))
-        self.resize(680, 330)
+        self.resize(680, 365)
         lay = QVBoxLayout(self)
         form = QFormLayout()
 
@@ -245,12 +246,14 @@ class SettingsDialog(QDialog):
         self.ed_rc = QLineEdit(rc)
         self.ed_grax = QLineEdit(grax)
         self.ed_starnet = QLineEdit(starnet)
+        self.ed_astap = QLineEdit(astap)
         self.ed_cc_dir = QLineEdit(cc_models_dir)
         self.ed_cc_dir.setPlaceholderText(t("z. B. %LOCALAPPDATA%\\siril\\cosmic_clarity"))
 
         form.addRow("rc-astro.exe (BlurX/NoiseX/StarX):", self._row_file(self.ed_rc))
         form.addRow("GraXpert.exe (optional, Free):", self._row_file(self.ed_grax))
         form.addRow("starnet++.exe (optional, Free):", self._row_file(self.ed_starnet))
+        form.addRow("astap_cli.exe / astap.exe (Plate-Solve):", self._row_file(self.ed_astap))
         form.addRow(t("Cosmic Clarity Modelle (Ordner):"), self._row_dir(self.ed_cc_dir))
 
         self.chk_cc_gpu = QCheckBox(t("Cosmic Clarity GPU-Beschleunigung nutzen (CUDA / DirectML)"))

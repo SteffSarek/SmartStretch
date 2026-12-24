@@ -340,3 +340,69 @@ def run_starnet(exe: str, input_tif: Path, output_tif: Path, stride: int,
     if not output_tif.exists():
         raise FileNotFoundError(f"StarNet++ fertig, aber Ausgabedatei fehlt: {output_tif}")
     return output_tif
+
+
+def default_astap_path() -> str:
+    """Sucht nach einer lokal installierten astap_cli.exe oder astap.exe unter Windows."""
+    local = Path(os.environ.get("LOCALAPPDATA", ""))
+    prog = Path(os.environ.get("PROGRAMFILES", r"C:\Program Files"))
+    prog86 = Path(os.environ.get("PROGRAMFILES(X86)", r"C:\Program Files (x86)"))
+    candidates = [
+        shutil.which("astap_cli"),
+        shutil.which("astap"),
+        prog / "astap" / "astap_cli.exe",
+        prog / "astap" / "astap.exe",
+        prog86 / "astap" / "astap_cli.exe",
+        prog86 / "astap" / "astap.exe",
+        local / "Programs" / "astap" / "astap_cli.exe",
+        Path(r"C:\astap\astap_cli.exe"),
+        Path(r"C:\astap\astap.exe"),
+    ]
+    return next((str(p) for p in candidates if p and Path(p).is_file()), "")
+
+
+def run_astap_solve(
+    exe: str, input_fits: Path,
+    fov_deg: float = 0.0, search_radius: float = 180.0,
+    log: Callable[[str], None] = lambda _: None,
+    is_cancelled: Callable[[], bool] = lambda: False,
+):
+    """Führt ASTAP CLI (-update) aus und gibt den aktualisierten astropy.io.fits.Header zurück."""
+    from astropy.io import fits
+
+    exe_path = Path(exe)
+    if not exe or not exe_path.is_file():
+        raise FileNotFoundError(
+            f"ASTAP nicht gefunden: {exe}\n"
+            "Bitte Pfad zu astap_cli.exe (oder astap.exe) unter Einstellungen (⚙) eintragen."
+        )
+
+    # Alte .wcs/.ini-Reste neben der temporären FITS-Datei entfernen
+    for suf in (".wcs", ".ini"):
+        try:
+            input_fits.with_suffix(suf).unlink(missing_ok=True)
+        except OSError:
+            pass
+
+    args = [
+        "-f", str(input_fits),
+        "-r", f"{max(1.0, min(180.0, float(search_radius))):.1f}",
+        "-fov", f"{max(0.0, float(fov_deg)):.3f}",
+        "-z", "0",
+        "-update",
+    ]
+    log(f"ASTAP Plate-Solve: FOV={'Auto' if fov_deg <= 0 else f'{fov_deg:.2f}°'}, Suchradius={search_radius:.0f}°…")
+    code, tail = _run_cli(str(exe_path), args, exe_path.parent, lambda l: log(f"ASTAP: {l}"), is_cancelled)
+    if code != 0:
+        raise RuntimeError(
+            f"ASTAP Plate-Solve nicht erfolgreich (Exit {code}): {tail}\n"
+            "Tipp: Prüfe, ob eine ASTAP-Sterndatenbank (z. B. D50/D80) installiert ist, "
+            "oder gib das ungefähre FOV (in Grad) an."
+        )
+
+    with fits.open(input_fits, memmap=False) as hdul:
+        hdr = hdul[0].header.copy()
+
+    if "CTYPE1" not in hdr or "CRVAL1" not in hdr:
+        raise RuntimeError("ASTAP wurde beendet, aber im FITS-Header wurde kein WCS eingetragen.")
+    return hdr

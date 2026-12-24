@@ -1,12 +1,13 @@
 from __future__ import annotations
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QButtonGroup, QCheckBox, QComboBox, QFormLayout, QGridLayout, QGroupBox,
+    QButtonGroup, QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QGridLayout, QGroupBox,
     QHBoxLayout, QLabel, QLineEdit, QPushButton, QRadioButton, QSlider,
     QSpinBox, QStackedWidget, QTabWidget, QVBoxLayout, QWidget,
 )
 
 from i18n import t
+from srgc_engine import SRGC_SURVEYS
 from ui_widgets import FloatSlider
 from veralux_engines import (
     DEFAULT_PROFILE, NBN_LIGHTNESS, NBN_MODES, NBN_PALETTES, SENSOR_PROFILES,
@@ -147,7 +148,10 @@ def _page_2_crop(win) -> QWidget:
 
 def _page_3_gradient(win) -> QWidget:
     w = QWidget(); lay = QVBoxLayout(w)
-    g1 = QGroupBox(t("AutoGradientRemoval (integriert)")); f1 = QFormLayout(g1)
+    tabs = QTabWidget()
+
+    # Tab 0: AutoGradientRemoval (integriert, offline)
+    t_agr = QWidget(); f1 = QFormLayout(t_agr)
     win.sl_agr_sc = FloatSlider(1.0, 10.0, win.agr_params.scale, 1)
     win.sl_agr_sc.valueChanged.connect(lambda v: setattr(win.agr_params, "scale", v))
     f1.addRow(t("Scale (glatter →):"), win.sl_agr_sc)
@@ -177,10 +181,73 @@ def _page_3_gradient(win) -> QWidget:
     b_agr = QPushButton(t("▶ Ausführen")); b_agr.setObjectName("PrimaryBtn"); b_agr.clicked.connect(win._run_agr)
     b_def = QPushButton(t("↺ Standard")); b_def.clicked.connect(win._reset_agr)
     row_ab.addWidget(b_agr, 1); row_ab.addWidget(b_def); f1.addRow(row_ab)
+    tabs.addTab(t_agr, "AutoGradient")
+
+    # Tab 1: Survey Reference Gradient Correction (SRGC-Light, benötigt WCS + Internet beim 1. Mal)
+    t_srgc = QWidget(); fs = QFormLayout(t_srgc)
+    win.lbl_srgc_wcs = QLabel(t("Noch kein Bild geladen."))
+    win.lbl_srgc_wcs.setWordWrap(True); win.lbl_srgc_wcs.setStyleSheet("font-size: 9pt; color: #a6aac2;")
+    fs.addRow(win.lbl_srgc_wcs)
+
+    row_ps = QHBoxLayout()
+    b_ps = QPushButton(t("🔭 Plate-Solve (ASTAP)"))
+    b_ps.setObjectName("PrimaryBtn")
+    b_ps.clicked.connect(win._run_astap_platesolve)
+    win.sp_astap_fov = QDoubleSpinBox()
+    win.sp_astap_fov.setRange(0.0, 45.0); win.sp_astap_fov.setDecimals(2); win.sp_astap_fov.setSingleStep(0.25)
+    win.sp_astap_fov.setValue(0.0); win.sp_astap_fov.setFixedWidth(74)
+    win.sp_astap_fov.setToolTip(t("Vertikales Bildfeld (FOV) in Grad. 0 = automatisch aus Header/Blind-Solve."))
+    row_ps.addWidget(b_ps, 1); row_ps.addWidget(QLabel("FOV °:")); row_ps.addWidget(win.sp_astap_fov)
+    fs.addRow(row_ps)
+
+    win.cb_srgc_survey = QComboBox(); win.cb_srgc_survey.addItems(list(SRGC_SURVEYS.keys()))
+    win.cb_srgc_survey.setCurrentText(win.srgc_params.survey)
+    win.cb_srgc_survey.currentTextChanged.connect(lambda v: setattr(win.srgc_params, "survey", v))
+    fs.addRow("Survey:", win.cb_srgc_survey)
+
+    win.sl_srgc_str = FloatSlider(0.0, 150.0, win.srgc_params.strength, 0)
+    win.sl_srgc_str.valueChanged.connect(lambda v: setattr(win.srgc_params, "strength", v))
+    fs.addRow(t("Stärke (%):"), win.sl_srgc_str)
+
+    win.sp_srgc_deg = QSpinBox(); win.sp_srgc_deg.setRange(1, 4); win.sp_srgc_deg.setValue(win.srgc_params.degree)
+    win.sp_srgc_deg.valueChanged.connect(lambda v: setattr(win.srgc_params, "degree", v))
+    fs.addRow(t("Polynom-Grad:"), win.sp_srgc_deg)
+
+    win.chk_srgc_rbf = QCheckBox(t("RBF-Verfeinerung (empfohlen)"))
+    win.chk_srgc_rbf.setChecked(win.srgc_params.use_rbf)
+    win.chk_srgc_rbf.toggled.connect(lambda v: setattr(win.srgc_params, "use_rbf", v))
+    fs.addRow(win.chk_srgc_rbf)
+
+    win.sl_srgc_excl = FloatSlider(0.0, 90.0, win.srgc_params.exclude_pct, 0)
+    win.sl_srgc_excl.valueChanged.connect(lambda v: setattr(win.srgc_params, "exclude_pct", v))
+    fs.addRow(t("Hellste ausschließen (%):"), win.sl_srgc_excl)
+
+    win.sl_srgc_prot = FloatSlider(1.0, 10.0, win.srgc_params.protect_k, 1)
+    win.sl_srgc_prot.valueChanged.connect(lambda v: setattr(win.srgc_params, "protect_k", v))
+    fs.addRow("Protect k (MAD):", win.sl_srgc_prot)
+
+    win.lbl_srgc_info = QLabel(t("Ideal für bildfüllende Nebel: vergleicht dein Bild per WCS mit echten Himmels-Surveys (NSNS/DSS2)."))
+    win.lbl_srgc_info.setWordWrap(True); win.lbl_srgc_info.setStyleSheet("color: #9ea3be; font-size: 8.8pt;")
+    fs.addRow(win.lbl_srgc_info)
+
+    row_sr = QHBoxLayout()
+    b_srgc = QPushButton(t("▶ SRGC starten")); b_srgc.setObjectName("GoldBtn"); b_srgc.clicked.connect(win._run_srgc)
+    b_sr_def = QPushButton(t("↺ Standard")); b_sr_def.clicked.connect(win._reset_srgc)
+    row_sr.addWidget(b_srgc, 1); row_sr.addWidget(b_sr_def); fs.addRow(row_sr)
+    tabs.addTab(t_srgc, "Survey (SRGC)")
+
+    # Tab 2: GraXpert (extern)
+    t_gx = QWidget(); f2 = QFormLayout(t_gx)
+    win.sl_grax_sm = FloatSlider(0.0, 1.0, 0.1, 2); f2.addRow("Smoothing:", win.sl_grax_sm)
+    win.cb_grax_corr = QComboBox(); win.cb_grax_corr.addItems(["Subtraction", "Division"]); f2.addRow(t("Korrektur:"), win.cb_grax_corr)
+    b_grax = QPushButton(t("GraXpert starten")); b_grax.setObjectName("PrimaryBtn"); b_grax.clicked.connect(win._run_graxpert); f2.addRow(b_grax)
+    tabs.addTab(t_gx, "GraXpert")
+
+    lay.addWidget(tabs)
 
     win.btn_show_bg = QPushButton(t("Hintergrundmodell anzeigen")); win.btn_show_bg.setCheckable(True); win.btn_show_bg.setEnabled(False)
-    win.btn_show_bg.toggled.connect(win._toggle_bg_model); f1.addRow(win.btn_show_bg)
-    lay.addWidget(g1)
+    win.btn_show_bg.toggled.connect(win._toggle_bg_model)
+    lay.addWidget(win.btn_show_bg)
 
     # Lineare Hintergrund-Neutralisierung & Stern-Weißabgleich vor dem Stretch
     g_bn = QGroupBox(t("Lineare Farbbalance (vor dem Stretch)")); g_bnl = QVBoxLayout(g_bn)
@@ -198,13 +265,7 @@ def _page_3_gradient(win) -> QWidget:
     ))
     lbl_bn.setWordWrap(True); lbl_bn.setStyleSheet("color: #9ea3be; font-size: 9pt;")
     g_bnl.addWidget(lbl_bn)
-    lay.addWidget(g_bn)
-
-    g2 = QGroupBox(t("Alternative: GraXpert (extern)")); f2 = QFormLayout(g2)
-    win.sl_grax_sm = FloatSlider(0.0, 1.0, 0.1, 2); f2.addRow("Smoothing:", win.sl_grax_sm)
-    win.cb_grax_corr = QComboBox(); win.cb_grax_corr.addItems(["Subtraction", "Division"]); f2.addRow(t("Korrektur:"), win.cb_grax_corr)
-    b_grax = QPushButton(t("GraXpert starten")); b_grax.clicked.connect(win._run_graxpert); f2.addRow(b_grax)
-    lay.addWidget(g2); lay.addStretch(1)
+    lay.addWidget(g_bn); lay.addStretch(1)
     return w
 
 
@@ -447,18 +508,18 @@ def _page_7_stretch(win) -> QWidget:
     fh.addRow(row_hdr)
     lay.addWidget(g_hdr)
 
-    # 6er Stretch-Vergleich (HMS & Statistical Stretch umschaltbar)
+    # 6er Stretch-Vergleich (HMS & Arcsinh / Deep / GHS umschaltbar)
     g_gal = QGroupBox(t("Visuelle 6er Stretch-Auswahl (empfohlen)")); g_gall = QVBoxLayout(g_gal)
-    b_gal = QPushButton(t("⊞ 6er Stretch-Vergleich öffnen (HMS & Statistical)"))
+    b_gal = QPushButton(t("⊞ 6er Stretch-Vergleich öffnen (HMS & Arcsinh / GHS)"))
     b_gal.setObjectName("GoldBtn")
     b_gal.clicked.connect(win._open_stretch_gallery)
     g_gall.addWidget(b_gal)
-    lbl_g = QLabel(t("Zeigt 6 Varianten nebeneinander – oben im Vergleichsfenster umschaltbar zwischen VeraLux HMS und Statistical Stretch (SAS)."))
+    lbl_g = QLabel(t("Zeigt 6 Varianten nebeneinander – oben im Vergleichsfenster umschaltbar zwischen VeraLux HMS und Arcsinh / Deep / GHS."))
     lbl_g.setWordWrap(True); lbl_g.setStyleSheet("color: #9ea3be; font-size: 9pt;")
     g_gall.addWidget(lbl_g)
     lay.addWidget(g_gal)
 
-    # Manuelles Feintuning: VeraLux HMS & Statistical Stretch (SAS Pro)
+    # Manuelles Feintuning: VeraLux HMS & Arcsinh / GHS
     win.stretch_tabs = QTabWidget()
 
     # Tab 0: VeraLux HMS v1.5.2
@@ -506,7 +567,63 @@ def _page_7_stretch(win) -> QWidget:
     row_hb.addWidget(b_apply, 1); row_hb.addWidget(b_def); f.addRow(row_hb)
     win.stretch_tabs.addTab(t_hms, "VeraLux HMS")
 
-    # Tab 1: Statistical Stretch (Seti Astro v3.1.3)
+    # Tab 1: Arcsinh / GHS (kompakt: Modus, Linked, Faktor bzw. D / b / SP / LP / HP)
+    t_alt = QWidget(); fa = QFormLayout(t_alt)
+    win.chk_alt_live = QCheckBox(t("Live-Vorschau aktiv (Leertaste = Vorher)")); win.chk_alt_live.setChecked(True)
+    win.chk_alt_live.toggled.connect(lambda _: win._live_timer.start()); fa.addRow(win.chk_alt_live)
+
+    win.cb_alt_mode = QComboBox(); win.cb_alt_mode.addItems(["GHS (Hyperbolic)", "Arcsinh"])
+    win.cb_alt_mode.currentIndexChanged.connect(win._on_alt_mode)
+    fa.addRow(t("Modus:"), win.cb_alt_mode)
+
+    win.chk_alt_linked = QCheckBox(t("Farbkanäle verbunden (Linked)"))
+    win.chk_alt_linked.setChecked(win.alt_params.linked)
+    win.chk_alt_linked.toggled.connect(lambda v: win._set_alt("linked", v))
+    fa.addRow(win.chk_alt_linked)
+
+    # Arcsinh-Parameterbox
+    win.alt_arc_box = QWidget(); af = QFormLayout(win.alt_arc_box); af.setContentsMargins(0, 0, 0, 0)
+    win.sl_alt_fac = FloatSlider(5.0, 1000.0, win.alt_params.arcsinh_factor, 0)
+    win.sl_alt_fac.valueChanged.connect(lambda v: win._set_alt("arcsinh_factor", v))
+    af.addRow(t("Faktor:"), win.sl_alt_fac)
+    win.alt_arc_box.setVisible(win.alt_params.engine == "arcsinh")
+    fa.addRow(win.alt_arc_box)
+
+    # GHS-Parameterbox (D, b, Symmetry Point, Shadow/Highlight Protect)
+    win.alt_ghs_box = QWidget(); gf = QFormLayout(win.alt_ghs_box); gf.setContentsMargins(0, 0, 0, 0)
+    win.sl_alt_d = FloatSlider(0.0, 10.0, win.alt_params.ghs_d, 2)
+    win.sl_alt_d.valueChanged.connect(lambda v: win._set_alt("ghs_d", v))
+    gf.addRow("Stretch (D):", win.sl_alt_d)
+
+    win.sl_alt_b = FloatSlider(-2.0, 10.0, win.alt_params.ghs_b, 2)
+    win.sl_alt_b.valueChanged.connect(lambda v: win._set_alt("ghs_b", v))
+    gf.addRow(t("Form (b):"), win.sl_alt_b)
+
+    r_sp = QHBoxLayout()
+    win.sl_alt_sp = FloatSlider(0.0, 0.50, win.alt_params.ghs_sp, 3)
+    win.sl_alt_sp.valueChanged.connect(lambda v: win._set_alt("ghs_sp", v))
+    b_sp = QPushButton("⚡ SP"); b_sp.setFixedWidth(48); b_sp.setToolTip(t("Symmetry Point automatisch auf Himmel setzen"))
+    b_sp.clicked.connect(win._alt_auto_sp)
+    r_sp.addWidget(win.sl_alt_sp, 1); r_sp.addWidget(b_sp)
+    gf.addRow("Symmetry (SP):", r_sp)
+
+    win.sl_alt_lp = FloatSlider(0.0, 0.50, win.alt_params.ghs_lp, 3)
+    win.sl_alt_lp.valueChanged.connect(lambda v: win._set_alt("ghs_lp", v))
+    gf.addRow("Shadow Prot. (LP):", win.sl_alt_lp)
+
+    win.sl_alt_hp = FloatSlider(0.50, 1.00, win.alt_params.ghs_hp, 2)
+    win.sl_alt_hp.valueChanged.connect(lambda v: win._set_alt("ghs_hp", v))
+    gf.addRow("Highl. Prot. (HP):", win.sl_alt_hp)
+    win.alt_ghs_box.setVisible(win.alt_params.engine != "arcsinh")
+    fa.addRow(win.alt_ghs_box)
+
+    row_ab2 = QHBoxLayout()
+    b_alt_ap = QPushButton(t("✔ Arcsinh / GHS anwenden")); b_alt_ap.setObjectName("GreenBtn"); b_alt_ap.clicked.connect(win._apply_alt_full)
+    b_alt_def = QPushButton(t("↺ Standard")); b_alt_def.clicked.connect(win._reset_alt)
+    row_ab2.addWidget(b_alt_ap, 1); row_ab2.addWidget(b_alt_def); fa.addRow(row_ab2)
+    win.stretch_tabs.addTab(t_alt, "Arcsinh / GHS")
+
+    # Tab 2: Statistical Stretch (Seti Astro v3.1.3)
     t_sas = QWidget(); fs = QFormLayout(t_sas)
     win.chk_sas_live = QCheckBox(t("Live-Vorschau aktiv (Leertaste = Vorher)")); win.chk_sas_live.setChecked(True)
     win.chk_sas_live.toggled.connect(lambda _: win._live_timer.start()); fs.addRow(win.chk_sas_live)

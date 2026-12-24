@@ -471,6 +471,41 @@ EN_STRINGS: dict[str, str] = {
     "Ecken/Kanten ziehen ändert die Größe, innen verschiebt, knapp außerhalb dreht das Bild live.":
         "Drag corners/edges to resize, drag inside to move, drag just outside to rotate live.",
     "Feinzuschnitt & Rotation vor dem Export": "Final Crop & Rotation before Export",
+
+    # --- v0.8: Arcsinh / Two-Point Deep / GHS ---
+    "⊞ 6er Stretch-Vergleich öffnen (HMS & Arcsinh / GHS)": "⊞ Open 6-Tile Stretch Comparison (HMS & Arcsinh / GHS)",
+    "Zeigt 6 Varianten nebeneinander – oben im Vergleichsfenster umschaltbar zwischen VeraLux HMS und Arcsinh / Deep / GHS.":
+        "Shows 6 variants side-by-side – switch between VeraLux HMS and Arcsinh / Deep / GHS in the top bar.",
+    "Faktor:": "Factor:",
+    "Form (b):": "Shape (b):",
+    "Symmetry Point automatisch auf Himmel setzen": "Auto-set Symmetry Point to sky level",
+    "✔ Arcsinh / GHS anwenden": "✔ Apply Arcsinh / GHS",
+    "Arcsinh Sanft (150)": "Arcsinh Gentle (150)",
+    "Zurückhaltend, volle Lichter- & Sternreserven": "Gentle stretch, full highlight & star headroom",
+    "Arcsinh Normal (350)": "Arcsinh Normal (350)",
+    "Ausgewogener Allrounder für Galaxien & Nebel": "Balanced all-rounder for galaxies & nebulae",
+    "Arcsinh Kräftig (700)": "Arcsinh Strong (700)",
+    "Holt schwache Ausläufer & Staub deutlich hoch": "Brings out faint dust and outer nebulae",
+    "Two-Point Deep (Linked)": "Two-Point Deep (Linked)",
+    "Himmel 0.13, p99 0.59 + Soft Shoulder – volle Farbtreue": "Sky 0.13, p99 0.59 + Soft Shoulder – full color preservation",
+    "Two-Point Deep (Unlinked)": "Two-Point Deep (Unlinked)",
+    "Himmel 0.13, p99 0.59 getrennt – neutraler Hintergrund": "Sky 0.13, p99 0.59 unlinked – neutral background",
+    "GHS Kräftig (D=6.5, b=2.0)": "GHS Strong (D=6.5, b=2.0)",
+    "Generalised Hyperbolic Stretch für lineare Daten": "Generalised Hyperbolic Stretch for linear data",
+
+    # --- Survey Reference Gradient Correction (SRGC-Light) ---
+    "Noch kein Bild geladen.": "No image loaded yet.",
+    "Stärke (%):": "Strength (%):",
+    "Polynom-Grad:": "Polynomial Degree:",
+    "RBF-Verfeinerung (empfohlen)": "RBF Refinement (recommended)",
+    "Hellste ausschließen (%):": "Exclude Brightest (%):",
+    "Ideal für bildfüllende Nebel: vergleicht dein Bild per WCS mit echten Himmels-Surveys (NSNS/DSS2).":
+        "Ideal for frame-filling nebulae: compares your image via WCS against real sky surveys (NSNS/DSS2).",
+    "▶ SRGC starten": "▶ Run SRGC",
+    "⚠ Kein WCS im FITS-Header – SRGC benötigt ein plate-solvetes FITS.":
+        "⚠ No WCS in FITS header – SRGC requires a plate-solved FITS file.",
+    "Vertikales Bildfeld (FOV) in Grad. 0 = automatisch aus Header/Blind-Solve.":
+        "Vertical field of view (FOV) in degrees. 0 = automatic from header / blind solve.",
 }
 
 ABOUT_HTML_EN = """
@@ -491,6 +526,8 @@ It is provided without any warranty. License text:
       Siril adaptation: <b>Adrian Knagg-Baugh (2026)</b> · Models &amp; design: <b>Franklin Marek / SetiAstro</b> · License: <b>GPL-3.0-or-later</b></li><br>
   <li><b>Statistical Stretch v3.1.3</b> (Seti Astro Port: Lower-Half MAD, Luma Blend &amp; HDR Highlight Compress)<br>
       Author: <b>Cyril Richard / Seti Astro (2026)</b> · License: <b>GPL-3.0-or-later</b></li><br>
+  <li><b>Survey Reference Gradient Correction (SRGC-Light)</b> (HiPS sky-survey reference gradient modeling)<br>
+      Derived from SetiAstro Suite Pro by <b>Franklin Marek / SetiAstro</b> · License: <b>GPL-3.0-or-later</b></li><br>
   <li><b>AutoGradientRemoval v1.1.0</b> (Multiscale background extraction with structure protection)<br>
       Author: <b>Cyril Richard (2026)</b> · License: <b>GPL-3.0-or-later</b></li><br>
   <li><b>AutoCrop v1.1</b> (Contour &amp; Largest-Interior-Rectangle approach for Hybrid AutoCrop)<br>

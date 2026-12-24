@@ -34,6 +34,7 @@ for pkg in ("astropy", "packaging"):
 # --- Explizite Hidden Imports (da main.py schwere Module nach dem Splashscreen lädt) ---
 hiddenimports = [
     # Eigene SmartStretch-Module
+    "arcsinh_stretch_engine",
     "astro_core",
     "autocrop_engine",
     "cosmic_clarity_engine",
@@ -47,6 +48,7 @@ hiddenimports = [
     "image_viewer",
     "logger_setup",
     "revela_engine",
+    "srgc_engine",
     "stat_stretch_engine",
     "stretch_gallery",
     "ui_pages",
@@ -61,9 +63,12 @@ hiddenimports = [
     "astropy.io.fits.hdu.compressed",
     "astropy.utils.iers",
     "astropy.tests.runner",
+    "astropy_healpix",
+    "astropy_healpix._core",
     "erfa",
     "scipy.interpolate",
     "scipy.interpolate._fitpack2",
+    "scipy.interpolate._rbfinterp",
     "scipy.special",
     "scipy.special._cdflib",
     "scipy.special._ufuncs",

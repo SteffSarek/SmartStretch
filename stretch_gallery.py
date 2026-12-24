@@ -10,9 +10,9 @@ from PySide6.QtWidgets import (
     QPushButton, QVBoxLayout, QWidget,
 )
 
+from arcsinh_stretch_engine import ALT_STRETCH_PRESETS, apply_alt_preset
 from astro_core import AstroImage, downsample, render_rgb8
 from i18n import t
-from stat_stretch_engine import STAT_STRETCH_PRESETS, apply_stat_preset
 from veralux_engines import STRETCH_PRESETS, apply_stretch_preset
 
 
@@ -95,7 +95,7 @@ class StretchGalleryWidget(QWidget):
         lbl.setStyleSheet("font-weight: bold; font-size: 11pt; color: #ffffff;")
 
         self.cb_engine = QComboBox()
-        self.cb_engine.addItems(["VeraLux HMS (6)", "Statistical Stretch SAS (6)"])
+        self.cb_engine.addItems(["VeraLux HMS (6)", "Arcsinh / Deep / GHS (6)"])
         self.cb_engine.setFocusPolicy(Qt.NoFocus)
         self.cb_engine.currentIndexChanged.connect(self._on_engine_changed)
 
@@ -126,7 +126,7 @@ class StretchGalleryWidget(QWidget):
         lay.addLayout(grid, 1)
 
     def _on_engine_changed(self) -> None:
-        presets = STAT_STRETCH_PRESETS if self.cb_engine.currentIndex() == 1 else STRETCH_PRESETS
+        presets = ALT_STRETCH_PRESETS if self.cb_engine.currentIndex() == 1 else STRETCH_PRESETS
         for tile, (pid, title, sub, rec) in zip(self._tiles, presets):
             tile.set_meta(pid, title, sub, rec)
         self._render_all()
@@ -139,10 +139,11 @@ class StretchGalleryWidget(QWidget):
         if self._src_tiny is None:
             return
         linked = self.chk_linked.isChecked()
-        use_stat = self.cb_engine.currentIndex() == 1
+        use_alt = self.cb_engine.currentIndex() == 1
         for tile in self._tiles:
-            if use_stat:
-                stretched = apply_stat_preset(self._src_tiny, tile.preset_id, linked=linked)
+            if use_alt:
+                eff_linked = False if tile.preset_id == "alt_deep_unlinked" else (True if tile.preset_id == "alt_deep_linked" else linked)
+                stretched = apply_alt_preset(self._src_tiny, tile.preset_id, linked=eff_linked)
             else:
                 stretched = apply_stretch_preset(self._src_tiny, tile.preset_id, linked=linked)
             tile.set_rgb8(render_rgb8(stretched, display="None"))
