@@ -10,10 +10,10 @@ from PySide6.QtWidgets import (
     QPushButton, QVBoxLayout, QWidget,
 )
 
-from arcsinh_stretch_engine import ALT_STRETCH_PRESETS, apply_alt_preset
-from astro_core import AstroImage, downsample, render_rgb8
-from i18n import t
-from veralux_engines import STRETCH_PRESETS, apply_stretch_preset
+from core.arcsinh_stretch_engine import ALT_STRETCH_PRESETS, apply_alt_preset
+from core.astro_core import AstroImage, downsample, render_rgb8
+from utils.i18n import t
+from core.veralux_engines import STRETCH_PRESETS, apply_stretch_preset
 
 
 class _StretchTile(QFrame):

@@ -25,7 +25,7 @@ from astropy.wcs.utils import proj_plane_pixel_scales
 from scipy.interpolate import RBFInterpolator
 from scipy.ndimage import binary_dilation, binary_fill_holes
 
-from astro_core import AstroImage
+from core.astro_core import AstroImage
 
 
 @dataclass

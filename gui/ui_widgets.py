@@ -1,19 +1,23 @@
-from __future__ import annotations
-from typing import Callable, Optional, Tuple
+# SmartStretch — Shared UI Widgets, Stylesheet, Splash, Settings & About Dialogs
+# SPDX-License-Identifier: GPL-3.0-or-later
 
-from PySide6.QtCore import Qt, QPoint, QPointF, QRectF, QThread, Signal
-from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient, QWheelEvent
+from __future__ import annotations
+import math
+from typing import Callable, Dict, Optional
+
+from PySide6.QtCore import Qt, QPointF, QRectF, QThread, Signal
+from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog,
-    QFormLayout, QGraphicsPixmapItem, QGraphicsRectItem, QGraphicsScene,
-    QGraphicsView, QHBoxLayout, QLabel, QLineEdit, QProgressBar, QPushButton,
+    QFormLayout, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QProgressBar, QPushButton,
     QSlider, QTextBrowser, QVBoxLayout, QWidget,
 )
 
-from i18n import SUPPORTED_LANGUAGES, get_about_html, t
-from logger_setup import get_logger
+from gui.image_viewer import CropOverlayItem, ImageViewer
+from utils.i18n import SUPPORTED_LANGUAGES, get_about_html, t
+from utils.logger_setup import get_logger
 
-APP_VERSION = "0.8"
+APP_VERSION = "0.9"
 
 STYLESHEET = """
 QMainWindow, QWidget {
@@ -44,7 +48,7 @@ QPushButton#DangerBtn { background-color: #6e2626; border: 1px solid #9e3838; co
 QPushButton#DangerBtn:hover { background-color: #852f2f; }
 
 QPushButton#StepPill {
-    min-width: 30px; max-width: 30px; min-height: 30px; max-height: 30px;
+    min-width: 32px; max-width: 32px; min-height: 30px; max-height: 30px;
     border-radius: 15px; padding: 0px; font-size: 10pt; font-weight: bold;
     background-color: #292c3a; border: 1px solid #3d4157; color: #b0b4cc;
 }
@@ -74,15 +78,58 @@ QTabBar::tab:selected { background: #6c63ff; color: #ffffff; font-weight: bold; 
 STEP_INFO = [
     ("1. Dateien laden", "Draco-SHO-Datei, einzelnen Dualband-Stack (HO) oder zwei getrennte Stacks (SO + HO) öffnen."),
     ("2. Zuschnitt & Ausrichtung", "Stacking-Ränder per Hybrid Auto-Crop, Prozentwert oder freiem Rahmen entfernen und drehen."),
-    ("3. Hintergrundabzug", "Gradienten mit integriertem AutoGradientRemoval oder optional GraXpert entfernen."),
+    ("3. Hintergrundabzug", "Gradienten mit integriertem AutoGradientRemoval, Survey (SRGC) oder optional GraXpert entfernen."),
     ("4. Schärfen (BlurX / Cosmic Clarity)", "Lineare Schärfung mit BlurXTerminator oder kostenlosem Cosmic Clarity AI4."),
     ("5. Entrauschen (NoiseX / CC / GraXpert)", "Lineare Entrauschung mit NoiseXTerminator, Cosmic Clarity AI4 oder GraXpert AI."),
     ("6. Sternentfernung (linear)", "StarXTerminator oder StarNet++ v2 auf linearen Daten – sichert echte lineare Sterne für Schritt 9."),
-    ("7. Strecken (HDR, Galerie & HMS)", "Optional Kern zähmen (HDR), 6er Stretch-Vergleich oder manuelles Feintuning mit VeraLux HMS & SAS."),
-    ("8. Farbe, Paletten & Feinschliff", "Paletten-Tuner, stapelbarer Feinschliff, VeraLux Curves, Revela sowie BlurX & NoiseX."),
+    ("7. Strecken (HDR, Galerie & HMS)", "Optional Kern zähmen (HDR), 6er Stretch-Vergleich oder manuelles Feintuning mit VeraLux HMS, GHS & SAS."),
+    ("8. Farbe, Paletten & Feinschliff", "Paletten-Tuner, stapelbarer Feinschliff, VeraLux Curves, Revela sowie KI-Schärfen/Entrauschen."),
     ("9. Sterne einsetzen (StarComposer)", "VeraLux StarComposer v2.1.1 setzt die echten linearen Sterne zurück."),
-    ("10. Export & Feinzuschnitt", "Letzter Bildausschnitt, finaler BlurX-Schliff und Export als TIFF, FITS, PNG oder JPEG."),
+    ("10. Export & Feinzuschnitt", "Letzter Bildausschnitt, finaler KI-Schliff und Export als TIFF, FITS, PNG oder JPEG."),
 ]
+
+
+def make_gear_icon(size: int = 18, color: str = "#e6e7ee") -> QIcon:
+    """Zeichnet ein scharfes Vektor-Zahnrad-Icon (unabhängig von Windows-Schriftarten)."""
+    pm = QPixmap(size, size)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    c = size / 2.0
+    r_out = size * 0.44
+    r_in = size * 0.31
+    r_hole = size * 0.16
+    teeth = 8
+    path = QPainterPath()
+    for i in range(teeth * 4):
+        ang = (2.0 * math.pi * i) / (teeth * 4)
+        rad = r_out if (i % 4 in (0, 1)) else r_in
+        pt = QPointF(c + rad * math.cos(ang), c + rad * math.sin(ang))
+        path.moveTo(pt) if i == 0 else path.lineTo(pt)
+    path.closeSubpath()
+    hole = QPainterPath()
+    hole.addEllipse(QPointF(c, c), r_hole, r_hole)
+    p.setBrush(QColor(color))
+    p.setPen(Qt.NoPen)
+    p.drawPath(path.subtracted(hole))
+    p.end()
+    return QIcon(pm)
+
+
+def make_info_icon(size: int = 18, color: str = "#8f96ff") -> QIcon:
+    """Zeichnet ein scharfes rundes Info-Icon."""
+    pm = QPixmap(size, size)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    p.setPen(QPen(QColor(color), 1.8))
+    p.setBrush(Qt.NoBrush)
+    p.drawEllipse(QRectF(1.5, 1.5, size - 3.0, size - 3.0))
+    f = QFont("Segoe UI", max(8, int(size * 0.56)), QFont.Bold)
+    p.setFont(f)
+    p.drawText(QRectF(0, 0, size, size), Qt.AlignCenter, "i")
+    p.end()
+    return QIcon(pm)
 
 
 class NebulaSplash(QWidget):
@@ -184,9 +231,6 @@ class TaskThread(QThread):
             self.failed.emit(str(e))
 
 
-from image_viewer import CropOverlayItem, ImageViewer
-
-
 class FloatSlider(QWidget):
     valueChanged = Signal(float)
 
@@ -226,23 +270,59 @@ class FloatSlider(QWidget):
 
 
 class SettingsDialog(QDialog):
-    def __init__(self, grax: str, rc: str, auto_cleanup: bool = True, language: str = "de",
-                 starnet: str = "", cc_models_dir: str = "", cc_use_gpu: bool = True,
-                 astap: str = "", parent=None):
+    def __init__(
+        self, grax: str, rc: str, auto_cleanup: bool = True, language: str = "de",
+        starnet: str = "", cc_models_dir: str = "", cc_use_gpu: bool = True,
+        astap: str = "", enabled_tools: Optional[Dict[str, bool]] = None, parent=None,
+    ):
         super().__init__(parent)
         self.setWindowTitle(t("SmartStretch – Einstellungen"))
-        self.resize(680, 365)
+        self.resize(700, 500)
+        et = dict(enabled_tools or {})
         lay = QVBoxLayout(self)
-        form = QFormLayout()
 
+        # 1. Allgemein
+        g_gen = QGroupBox(t("Allgemein"))
+        f_gen = QFormLayout(g_gen)
         self.cb_lang = QComboBox()
         for code, label in SUPPORTED_LANGUAGES:
             self.cb_lang.addItem(label, code)
         idx = self.cb_lang.findData(language)
         if idx >= 0:
             self.cb_lang.setCurrentIndex(idx)
-        form.addRow(t("Sprache / Language:"), self.cb_lang)
+        f_gen.addRow(t("Sprache / Language:"), self.cb_lang)
 
+        self.chk_cleanup = QCheckBox(t("Arbeitsordner (SmartStretch_work) beim Beenden automatisch aufräumen"))
+        self.chk_cleanup.setChecked(auto_cleanup)
+        self.chk_cleanup.setToolTip(t("Löscht temporäre 32-Bit-FITS-Snapshots (Undo-Verlauf) beim Schließen und spart mehrere GB Speicherplatz."))
+        f_gen.addRow(self.chk_cleanup)
+        lay.addWidget(g_gen)
+
+        # 2. Sichtbare externe & optionale Tools (sofort wirksam!)
+        g_vis = QGroupBox(t("Angezeigte Tools im Workflow (ausblenden, was du nicht nutzt)"))
+        grid_v = QGridLayout(g_vis)
+        self.chk_en_rc = QCheckBox(t("RC-Astro (BlurX / NoiseX / StarX)"))
+        self.chk_en_cc = QCheckBox(t("Cosmic Clarity AI4 (Free)"))
+        self.chk_en_grax = QCheckBox(t("GraXpert (Gradient & Denoise, Free)"))
+        self.chk_en_starnet = QCheckBox(t("StarNet++ v2 (Free)"))
+        self.chk_en_astap = QCheckBox(t("ASTAP Plate-Solve (Free)"))
+
+        self.chk_en_rc.setChecked(bool(et.get("rc_astro", True)))
+        self.chk_en_cc.setChecked(bool(et.get("cosmic_clarity", True)))
+        self.chk_en_grax.setChecked(bool(et.get("graxpert", True)))
+        self.chk_en_starnet.setChecked(bool(et.get("starnet", True)))
+        self.chk_en_astap.setChecked(bool(et.get("astap", True)))
+
+        grid_v.addWidget(self.chk_en_rc, 0, 0)
+        grid_v.addWidget(self.chk_en_cc, 0, 1)
+        grid_v.addWidget(self.chk_en_grax, 1, 0)
+        grid_v.addWidget(self.chk_en_starnet, 1, 1)
+        grid_v.addWidget(self.chk_en_astap, 2, 0)
+        lay.addWidget(g_vis)
+
+        # 3. Tool-Pfade & Hardware
+        g_paths = QGroupBox(t("Programmpfade & KI-Modelle"))
+        form = QFormLayout(g_paths)
         self.ed_rc = QLineEdit(rc)
         self.ed_grax = QLineEdit(grax)
         self.ed_starnet = QLineEdit(starnet)
@@ -250,28 +330,50 @@ class SettingsDialog(QDialog):
         self.ed_cc_dir = QLineEdit(cc_models_dir)
         self.ed_cc_dir.setPlaceholderText(t("z. B. %LOCALAPPDATA%\\siril\\cosmic_clarity"))
 
-        form.addRow("rc-astro.exe (BlurX/NoiseX/StarX):", self._row_file(self.ed_rc))
-        form.addRow("GraXpert.exe (optional, Free):", self._row_file(self.ed_grax))
-        form.addRow("starnet++.exe (optional, Free):", self._row_file(self.ed_starnet))
-        form.addRow("astap_cli.exe / astap.exe (Plate-Solve):", self._row_file(self.ed_astap))
-        form.addRow(t("Cosmic Clarity Modelle (Ordner):"), self._row_dir(self.ed_cc_dir))
+        row_rc = self._row_file(self.ed_rc)
+        row_grax = self._row_file(self.ed_grax)
+        row_sn = self._row_file(self.ed_starnet)
+        row_as = self._row_file(self.ed_astap)
+        row_cc = self._row_dir(self.ed_cc_dir)
+
+        form.addRow("rc-astro.exe:", row_rc)
+        form.addRow("GraXpert.exe:", row_grax)
+        form.addRow("starnet++.exe:", row_sn)
+        form.addRow("astap_cli.exe:", row_as)
+        form.addRow(t("Cosmic Clarity Modelle (Ordner):"), row_cc)
 
         self.chk_cc_gpu = QCheckBox(t("Cosmic Clarity GPU-Beschleunigung nutzen (CUDA / DirectML)"))
         self.chk_cc_gpu.setChecked(cc_use_gpu)
         form.addRow(self.chk_cc_gpu)
+        lay.addWidget(g_paths)
 
-        self.chk_cleanup = QCheckBox(t("Arbeitsordner (SmartStretch_work) beim Beenden automatisch aufräumen"))
-        self.chk_cleanup.setChecked(auto_cleanup)
-        self.chk_cleanup.setToolTip(t("Löscht temporäre 32-Bit-FITS-Snapshots (Undo-Verlauf) beim Schließen und spart mehrere GB Speicherplatz."))
-        form.addRow(self.chk_cleanup)
+        # Pfad-Zeilen visuell mit den Checkboxen koppeln
+        for chk, w in (
+            (self.chk_en_rc, row_rc),
+            (self.chk_en_grax, row_grax),
+            (self.chk_en_starnet, row_sn),
+            (self.chk_en_astap, row_as),
+            (self.chk_en_cc, row_cc),
+            (self.chk_en_cc, self.chk_cc_gpu),
+        ):
+            w.setEnabled(chk.isChecked())
+            chk.toggled.connect(w.setEnabled)
 
-        lay.addLayout(form)
         btns = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         btns.accepted.connect(self.accept); btns.rejected.connect(self.reject)
         lay.addWidget(btns)
 
     def selected_language(self) -> str:
         return str(self.cb_lang.currentData() or "de")
+
+    def enabled_tools(self) -> Dict[str, bool]:
+        return {
+            "rc_astro": self.chk_en_rc.isChecked(),
+            "cosmic_clarity": self.chk_en_cc.isChecked(),
+            "graxpert": self.chk_en_grax.isChecked(),
+            "starnet": self.chk_en_starnet.isChecked(),
+            "astap": self.chk_en_astap.isChecked(),
+        }
 
     def _row_file(self, ed: QLineEdit) -> QWidget:
         w = QWidget(); h = QHBoxLayout(w); h.setContentsMargins(0, 0, 0, 0)

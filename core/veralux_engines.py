@@ -12,7 +12,7 @@ from scipy.interpolate import Akima1DInterpolator
 from scipy.special import expit
 from astropy.io import fits
 
-from astro_core import AstroImage, CropRect, channel_stats, mtf, rgb_to_lab, lab_to_rgb
+from core.astro_core import AstroImage, CropRect, channel_stats, mtf, rgb_to_lab, lab_to_rgb
 
 
 SENSOR_PROFILES: Dict[str, Tuple[float, float, float]] = {

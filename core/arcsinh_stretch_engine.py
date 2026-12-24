@@ -9,7 +9,7 @@ from typing import List, Optional, Tuple
 import math
 import numpy as np
 
-from astro_core import AstroImage
+from core.astro_core import AstroImage
 
 
 @dataclass

@@ -18,7 +18,7 @@ import zipfile
 import cv2
 import numpy as np
 
-from astro_core import AstroImage
+from core.astro_core import AstroImage
 
 HF_MODELS_URL = "https://huggingface.co/ajekb78/cc_models_mirror/resolve/main/models.zip"
 

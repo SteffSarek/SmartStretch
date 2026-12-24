@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import List, Tuple
 import numpy as np
 
-from astro_core import AstroImage
+from core.astro_core import AstroImage
 
 
 LUMA_WEIGHTS = {

@@ -6,7 +6,7 @@ from typing import Optional
 
 from PySide6.QtCore import QSettings
 
-from i18n_en import ABOUT_HTML_EN, EN_STRINGS
+from utils.i18n_en import ABOUT_HTML_EN, EN_STRINGS
 
 SUPPORTED_LANGUAGES = (
     ("de", "Deutsch"),

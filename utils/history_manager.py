@@ -8,8 +8,8 @@ import shutil
 from typing import List, Optional, Tuple
 import numpy as np
 
-from astro_core import AstroImage, read_fits, resize_proxy, write_fits
-from logger_setup import get_logger
+from core.astro_core import AstroImage, read_fits, resize_proxy, write_fits
+from utils.logger_setup import get_logger
 
 
 @dataclass

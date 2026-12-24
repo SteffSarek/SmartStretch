@@ -506,6 +506,22 @@ EN_STRINGS: dict[str, str] = {
         "⚠ No WCS in FITS header – SRGC requires a plate-solved FITS file.",
     "Vertikales Bildfeld (FOV) in Grad. 0 = automatisch aus Header/Blind-Solve.":
         "Vertical field of view (FOV) in degrees. 0 = automatic from header / blind solve.",
+
+    # --- v0.9: Header Buttons, Tool Visibility & Updated Step Subtitles ---
+    " Einstellungen": " Settings",
+    " Über": " About",
+    "Einstellungen (Sprache, sichtbare Tools, Pfade & Aufräumen)": "Settings (Language, Visible Tools, Paths & Cleanup)",
+    "Allgemein": "General",
+    "Angezeigte Tools im Workflow (ausblenden, was du nicht nutzt)": "Visible Tools in Workflow (hide what you don't use)",
+    "Programmpfade & KI-Modelle": "Executable Paths & AI Models",
+    "Gradienten mit integriertem AutoGradientRemoval, Survey (SRGC) oder optional GraXpert entfernen.":
+        "Remove gradients with built-in AutoGradientRemoval, Survey (SRGC), or optional GraXpert.",
+    "Optional Kern zähmen (HDR), 6er Stretch-Vergleich oder manuelles Feintuning mit VeraLux HMS, GHS & SAS.":
+        "Optional linear core HDR, 6-tile stretch comparison or manual tuning with VeraLux HMS, GHS & SAS.",
+    "Paletten-Tuner, stapelbarer Feinschliff, VeraLux Curves, Revela sowie KI-Schärfen/Entrauschen.":
+        "Palette tuner, stackable polish tools, VeraLux Curves, Revela, plus AI sharpening/denoising.",
+    "Letzter Bildausschnitt, finaler KI-Schliff und Export als TIFF, FITS, PNG oder JPEG.":
+        "Final framing crop, optional final AI sharpening pass, and export to TIFF, FITS, PNG or JPEG.",
 }
 
 ABOUT_HTML_EN = """

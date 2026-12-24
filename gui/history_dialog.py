@@ -11,9 +11,9 @@ from PySide6.QtWidgets import (
     QPushButton, QVBoxLayout,
 )
 
-from astro_core import AstroImage, downsample, read_fits, render_rgb8
-from history_manager import HistoryManager
-from i18n import t
+from core.astro_core import AstroImage, downsample, read_fits, render_rgb8
+from utils.history_manager import HistoryManager
+from utils.i18n import t
 
 
 class HistoryBrowserDialog(QDialog):

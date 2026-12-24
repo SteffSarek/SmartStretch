@@ -8,8 +8,8 @@ from PySide6.QtCore import Qt, QPointF, Signal
 from PySide6.QtGui import QBrush, QColor, QLinearGradient, QPainter, QPainterPath, QPen, QRadialGradient
 from PySide6.QtWidgets import QWidget
 
-from i18n import t
-from veralux_engines import CurvesCore
+from utils.i18n import t
+from core.veralux_engines import CurvesCore
 
 
 class CurveEditorWidget(QWidget):

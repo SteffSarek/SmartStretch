@@ -6,15 +6,15 @@ from PySide6.QtWidgets import (
     QSpinBox, QStackedWidget, QTabWidget, QVBoxLayout, QWidget,
 )
 
-from i18n import t
-from srgc_engine import SRGC_SURVEYS
-from ui_widgets import FloatSlider
-from veralux_engines import (
+from utils.i18n import t
+from core.srgc_engine import SRGC_SURVEYS
+from gui.ui_widgets import FloatSlider
+from core.veralux_engines import (
     DEFAULT_PROFILE, NBN_LIGHTNESS, NBN_MODES, NBN_PALETTES, SENSOR_PROFILES,
     adjust_sky, apply_color_preset, auto_color_balance, flip_image,
     make_it_pop, masked_saturation, remove_green_scnr, rotate_image,
 )
-from curves_widget import CurveEditorWidget
+from gui.curves_widget import CurveEditorWidget
 
 
 def build_all_pages(win, pages: QStackedWidget) -> None:
@@ -149,6 +149,7 @@ def _page_2_crop(win) -> QWidget:
 def _page_3_gradient(win) -> QWidget:
     w = QWidget(); lay = QVBoxLayout(w)
     tabs = QTabWidget()
+    win.grad_tabs = tabs
 
     # Tab 0: AutoGradientRemoval (integriert, offline)
     t_agr = QWidget(); f1 = QFormLayout(t_agr)
@@ -189,7 +190,8 @@ def _page_3_gradient(win) -> QWidget:
     win.lbl_srgc_wcs.setWordWrap(True); win.lbl_srgc_wcs.setStyleSheet("font-size: 9pt; color: #a6aac2;")
     fs.addRow(win.lbl_srgc_wcs)
 
-    row_ps = QHBoxLayout()
+    win.astap_row_widget = QWidget()
+    row_ps = QHBoxLayout(win.astap_row_widget); row_ps.setContentsMargins(0, 0, 0, 0)
     b_ps = QPushButton(t("🔭 Plate-Solve (ASTAP)"))
     b_ps.setObjectName("PrimaryBtn")
     b_ps.clicked.connect(win._run_astap_platesolve)
@@ -198,7 +200,7 @@ def _page_3_gradient(win) -> QWidget:
     win.sp_astap_fov.setValue(0.0); win.sp_astap_fov.setFixedWidth(74)
     win.sp_astap_fov.setToolTip(t("Vertikales Bildfeld (FOV) in Grad. 0 = automatisch aus Header/Blind-Solve."))
     row_ps.addWidget(b_ps, 1); row_ps.addWidget(QLabel("FOV °:")); row_ps.addWidget(win.sp_astap_fov)
-    fs.addRow(row_ps)
+    fs.addRow(win.astap_row_widget)
 
     win.cb_srgc_survey = QComboBox(); win.cb_srgc_survey.addItems(list(SRGC_SURVEYS.keys()))
     win.cb_srgc_survey.setCurrentText(win.srgc_params.survey)
@@ -272,6 +274,7 @@ def _page_3_gradient(win) -> QWidget:
 def _page_4_bxt(win) -> QWidget:
     w = QWidget(); lay = QVBoxLayout(w); lay.setContentsMargins(0, 0, 0, 0)
     tabs = QTabWidget()
+    win.bxt_tabs = tabs
 
     # Tab 0: BlurXTerminator (RC-Astro)
     t_bxt = QWidget(); lb = QVBoxLayout(t_bxt)
@@ -349,6 +352,7 @@ def _page_4_bxt(win) -> QWidget:
 def _page_5_nxt(win) -> QWidget:
     w = QWidget(); lay = QVBoxLayout(w); lay.setContentsMargins(0, 0, 0, 0)
     tabs = QTabWidget()
+    win.nxt_tabs = tabs
 
     # Tab 0: NoiseXTerminator (RC-Astro)
     t_nxt = QWidget(); ln = QVBoxLayout(t_nxt)
@@ -435,6 +439,7 @@ def _page_5_nxt(win) -> QWidget:
 def _page_6_sxt(win) -> QWidget:
     w = QWidget(); lay = QVBoxLayout(w); lay.setContentsMargins(0, 0, 0, 0)
     tabs = QTabWidget()
+    win.sxt_tabs = tabs
 
     # Tab 0: StarXTerminator (RC-Astro)
     t_sxt = QWidget(); ls = QVBoxLayout(t_sxt)
@@ -877,6 +882,7 @@ def _page_8_polish(win) -> QWidget:
     # Tab 5: KI Nach-Entrauschen & Nachschärfen (RC-Astro & Free: Cosmic Clarity / GraXpert)
     t_rc = QWidget(); lrc = QVBoxLayout(t_rc); lrc.setContentsMargins(4, 4, 4, 4)
     ai_tabs = QTabWidget()
+    win.polish_ai_tabs = ai_tabs
 
     # Sub-Tab 0: RC-Astro (NoiseX / BlurX)
     t_rc_sub = QWidget(); lrcs = QVBoxLayout(t_rc_sub)
@@ -902,6 +908,7 @@ def _page_8_polish(win) -> QWidget:
     # Sub-Tab 1: Free (Cosmic Clarity AI4 & GraXpert AI)
     t_fr_sub = QWidget(); lfrs = QVBoxLayout(t_fr_sub)
     gf_dn = QGroupBox(t("Cosmic Clarity AI4 Denoise (Nach-Entrauschen)")); ff_dn = QFormLayout(gf_dn)
+    win.grp_p_ccd = gf_dn
     win.sl_p_ccd_luma = FloatSlider(0.0, 1.0, 0.45, 2); ff_dn.addRow(t("Luma-Stärke:"), win.sl_p_ccd_luma)
     win.sl_p_ccd_col = FloatSlider(0.0, 1.0, 0.45, 2); ff_dn.addRow(t("Farb-Stärke:"), win.sl_p_ccd_col)
     win.cb_p_ccd_var = QComboBox(); win.cb_p_ccd_var.addItems(["Full", t("Lite (schneller, weniger VRAM)"), "Walking Noise"])
@@ -911,12 +918,14 @@ def _page_8_polish(win) -> QWidget:
     lfrs.addWidget(gf_dn)
 
     gf_gx = QGroupBox(t("GraXpert AI Denoise (extern)")); ff_gx = QFormLayout(gf_gx)
+    win.grp_p_grax = gf_gx
     win.sl_p_grax_dn = FloatSlider(0.0, 1.0, 0.50, 2); ff_gx.addRow(t("Denoise-Stärke:"), win.sl_p_grax_dn)
     b_p_gx = QPushButton(t("▶ GraXpert Denoise anwenden"))
     b_p_gx.clicked.connect(win._run_polish_graxpert_denoise); ff_gx.addRow(b_p_gx)
     lfrs.addWidget(gf_gx)
 
     gf_sh = QGroupBox(t("Cosmic Clarity AI4 Sharpen (Nebel-Nachschärfung)")); ff_sh = QFormLayout(gf_sh)
+    win.grp_p_ccs = gf_sh
     win.sl_p_ccs_ns = FloatSlider(0.0, 1.0, 0.35, 2); ff_sh.addRow(t("Nicht-Sterne schärfen:"), win.sl_p_ccs_ns)
     b_p_ccs = QPushButton(t("▶ Cosmic Clarity auf Nebel anwenden")); b_p_ccs.setObjectName("PrimaryBtn")
     b_p_ccs.clicked.connect(win._run_polish_cc_sharpen); ff_sh.addRow(b_p_ccs)
@@ -1000,7 +1009,9 @@ def _page_10_export(win) -> QWidget:
     lay.addWidget(g1)
 
     gb = QGroupBox(t("Letzter Schliff (Schärfen)")); gbl = QVBoxLayout(gb)
+    win.grp_exp_sharpen = gb
     exp_tabs = QTabWidget()
+    win.exp_sharp_tabs = exp_tabs
 
     t_ebxt = QWidget(); fb = QFormLayout(t_ebxt)
     win.sl_exp_bxt_st = FloatSlider(0.0, 0.50, 0.15, 2)

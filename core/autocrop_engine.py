@@ -11,7 +11,7 @@ import math
 import numpy as np
 import cv2
 
-from astro_core import AstroImage, CropRect
+from core.astro_core import AstroImage, CropRect
 
 
 @dataclass
